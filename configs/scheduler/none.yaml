@@ -1,0 +1,3 @@
+# @package _global_
+# No learning-rate scheduler; configure_optimizers returns just the optimizer.
+scheduler: null

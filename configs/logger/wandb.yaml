@@ -1,0 +1,7 @@
+_target_: lightning.pytorch.loggers.WandbLogger
+project: isic2018-seg
+name: ${task_name}
+# offline by default: runs end-to-end without a W&B login or network. Override with
+# logger.mode=online to sync to the cloud. Local run files land under the Hydra run dir.
+mode: offline
+save_dir: ${hydra:runtime.output_dir}

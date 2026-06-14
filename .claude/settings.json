@@ -4,6 +4,7 @@
       "Edit",
 
       "Bash(uv --version)",
+      "Bash(uv lock *)",
       "Bash(uv run *)",
       "Bash(uv sync *)",
       "Bash(uvx pyright *)",

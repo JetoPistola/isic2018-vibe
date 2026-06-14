@@ -33,6 +33,13 @@ Strict type checking is enforced. In practice:
   `# pyright: ignore[<rule>]` only when a suppression is genuinely necessary,
   with a comment explaining why.
 
+Some ML dependencies (`albumentations`, `segmentation-models-pytorch`) ship no type
+stubs or `py.typed` marker, and no stub packages exist for them. Rather than relaxing
+strict mode globally, the few unstubbed imports carry a narrowly scoped
+`# pyright: ignore[reportMissingTypeStubs]` at the import line. Strict checking
+(including `reportMissingTypeStubs`) otherwise stays fully on, so any *new* unstubbed
+import surfaces immediately. Our own modules remain fully annotated.
+
 ## Formatting and Imports
 
 Formatting and import ordering are owned by ruff. Do not hand-format or
@@ -47,10 +54,11 @@ so tests import it directly (no `sys.path` manipulation).
 
 ## Configuration (Hydra / YAML)
 
-These are the **intended** conventions for when Hydra configuration is
-introduced; no config files exist yet.
-
-- Hydra configuration files will live in a dedicated `configs/` directory.
+- Hydra configuration files live in the `configs/` directory at the repo root,
+  grouped into one subdirectory per swappable component (`data/`, `model/`, `loss/`,
+  `optimizer/`, `scheduler/`, `trainer/`, `logger/`, `callbacks/`, `transforms/`).
+  They are **not** packaged into the wheel, so the `isic2018-train` console script is
+  supported only from a repo checkout.
 - Hydra run artifacts (`outputs/`, `multirun/`) are git-ignored.
 - The `check-yaml` pre-commit hook validates YAML files. Standard Hydra configs
   pass with the default settings. If multi-document files or custom YAML tags

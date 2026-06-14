@@ -1,0 +1,4 @@
+_target_: isic2018.losses.combined.BCEDiceLoss
+bce_weight: 0.5
+dice_weight: 0.5
+pos_weight: null

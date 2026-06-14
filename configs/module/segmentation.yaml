@@ -1,0 +1,4 @@
+_target_: isic2018.models.lit_module.LitSegmentation
+# model / loss / optimizer / scheduler are passed in by the entrypoint after they are
+# instantiated, so they are not listed here.
+threshold: ${threshold}

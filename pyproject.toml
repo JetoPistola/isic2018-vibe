@@ -4,7 +4,24 @@ version = "0.0.0"
 description = "ISIC 2018 skin-lesion project."
 readme = "README.md"
 requires-python = ">=3.12"
-dependencies = []
+dependencies = [
+    "torch>=2.2",
+    "torchvision>=0.17",
+    "lightning>=2.2",
+    "hydra-core>=1.3",
+    "omegaconf>=2.3",
+    "segmentation-models-pytorch>=0.3.3",
+    "albumentations>=1.4",
+    "torchmetrics>=1.3",
+    "wandb>=0.16",
+    "rich>=13.0",
+    "opencv-python-headless>=4.9",
+    "numpy>=1.26",
+    "pyyaml>=6.0",
+]
+
+[project.scripts]
+isic2018-train = "isic2018.train:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
@@ -37,3 +54,6 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+markers = [
+    "slow: marks tests as slow (deselect with '-m \"not slow\"')",
+]

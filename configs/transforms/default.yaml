@@ -1,0 +1,17 @@
+# Two sibling transform instances: `train` is augmented, `eval` is resize+normalize only.
+# Both use the same wrapper class; differing flags control augmentation.
+train:
+  _target_: isic2018.data.transforms.SegmentationTransform
+  image_size: ${image_size}
+  enable_d4: true
+  rotate_limit: 15.0
+  brightness_limit: 0.1
+  contrast_limit: 0.1
+
+eval:
+  _target_: isic2018.data.transforms.SegmentationTransform
+  image_size: ${image_size}
+  enable_d4: false
+  rotate_limit: 0.0
+  brightness_limit: 0.0
+  contrast_limit: 0.0

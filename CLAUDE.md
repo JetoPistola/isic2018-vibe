@@ -28,10 +28,17 @@ When documentation is needed, prefer updating the relevant existing document ove
 
 ## Shell Commands
 
-- Prefer direct command invocations that can be permissioned individually.
-- Avoid `bash -lc`, `&&`, `;`, shell loops, and `$()` unless necessary.
-- Run commands separately rather than chaining them.
-- Do not suppress errors with `2>/dev/null` unless explicitly requested.
+Required:
+
+- Run one command per tool invocation.
+- Do not use `bash -lc`.
+- Do not use command chaining (`;`, `&&`, `||`).
+- Do not use shell loops (`for`, `while`).
+- Do not use command substitution (`$()`).
+- Do not redirect errors to `/dev/null`.
+
+If multiple files must be inspected, run separate commands.
+If a task cannot be completed without violating these rules, explain why before proceeding.
 
 ## Human Control
 

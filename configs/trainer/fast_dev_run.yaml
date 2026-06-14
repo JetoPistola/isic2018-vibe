@@ -1,0 +1,7 @@
+_target_: lightning.pytorch.Trainer
+accelerator: auto
+devices: auto
+precision: 32
+default_root_dir: ${hydra:runtime.output_dir}
+# Runs a single train/val/test batch and disables checkpointing/logging side effects.
+fast_dev_run: true

@@ -1,0 +1,4 @@
+# @package _global_
+# Disables Lightning/W&B experiment logging (Trainer(logger=False)). Console + file
+# logging via logging_utils is unaffected.
+logger: null

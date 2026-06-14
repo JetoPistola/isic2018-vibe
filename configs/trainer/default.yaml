@@ -1,0 +1,9 @@
+_target_: lightning.pytorch.Trainer
+accelerator: auto
+devices: auto
+precision: 32
+max_epochs: 5
+log_every_n_steps: 10
+deterministic: false
+# Keep checkpoints and other Lightning artifacts under the (git-ignored) Hydra run dir.
+default_root_dir: ${hydra:runtime.output_dir}

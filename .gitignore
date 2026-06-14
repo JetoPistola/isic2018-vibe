@@ -25,5 +25,9 @@ coverage.xml
 outputs/
 multirun/
 
+# Experiment tracking / model artifacts (backstop: these normally live under outputs/)
+wandb/
+checkpoints/
+
 # Editor / OS
 .DS_Store
