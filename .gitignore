@@ -29,5 +29,8 @@ multirun/
 wandb/
 checkpoints/
 
+# Local datasets
+/data/
+
 # Editor / OS
 .DS_Store

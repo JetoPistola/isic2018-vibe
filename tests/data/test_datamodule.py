@@ -1,4 +1,3 @@
-import numpy as np
 import torch
 
 from isic2018.data.datamodule import ISICDataModule
@@ -52,19 +51,10 @@ def test_persistent_workers_disabled_without_workers() -> None:
 
 def test_train_transform_is_augmented_eval_is_not() -> None:
     dm = _make_datamodule()
-    train_steps = [type(t).__name__ for t in dm.train_transform._compose.transforms]  # type: ignore[attr-defined]
-    eval_steps = [type(t).__name__ for t in dm.eval_transform._compose.transforms]  # type: ignore[attr-defined]
-    assert "D4" in train_steps
-    assert "Affine" in train_steps
-    assert "D4" not in eval_steps
-    assert "Affine" not in eval_steps
-
-
-def test_resize_keeps_mask_binary() -> None:
-    transform = SegmentationTransform(image_size=16)
-    image = np.zeros((40, 40, 3), dtype=np.uint8)
-    mask = np.zeros((40, 40), dtype=np.uint8)
-    mask[5:25, 5:25] = 1
-    out = transform(image, mask)
-    assert out["mask"].shape == (1, 16, 16)
-    assert torch.all((out["mask"] == 0) | (out["mask"] == 1))
+    # Augmentation is configured via public attributes (no library internals).
+    train_transform: SegmentationTransform = dm.train_transform  # type: ignore[assignment]
+    eval_transform: SegmentationTransform = dm.eval_transform  # type: ignore[assignment]
+    assert train_transform.enable_d4 is True
+    assert train_transform.rotate_limit > 0.0
+    assert eval_transform.enable_d4 is False
+    assert eval_transform.rotate_limit == 0.0

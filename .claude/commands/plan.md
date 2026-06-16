@@ -24,17 +24,37 @@ Throughout the planning process, ask questions only if a material ambiguity prev
 ## Plan Content
 
 The plan should:
-
 - Describe the goal.
+- Describe the scope.
 - Describe the proposed implementation.
 - Identify affected files and components.
 - Describe testing and documentation changes, if any.
+
+Prefer the simplest design that satisfies the requirements.
+
+Do not add unrelated improvements, refactors, optimizations, or future work unless required by the request.
+
+Avoid implementation details unless they materially affect design, scope, correctness, reproducibility, or user-visible behavior.
 
 If planning follows a stopped implementation attempt, include a `Current Implementation State` section summarizing:
 - what is already implemented;
 - what is partially implemented;
 - what is still pending;
 - why the previous plan required revision.
+
+## Testing Guidance
+
+Test requirements, correctness properties, and user-visible behavior.
+
+Do not add tests solely for:
+- internal helpers;
+- framework behavior;
+- third-party library behavior;
+- implementation details.
+
+Prefer a small number of high-value tests.
+
+Describe what must be tested, not how tests should be implemented.
 
 ## Codex Review Loop
 
@@ -58,6 +78,6 @@ Repeat at most N times:
 After the planning process completes:
 
 - If the review loop terminated because no review feedback resulted in changes, report that the plan is ready for approval and provide a brief summary of the plan.
-- If the review loop terminated because the maximum number of review iterations was reached, report that human review is required and summarize the plan along with the latest unresolved review feedback.
+- If the review loop terminated because the maximum number of review iterations was reached, run one final Codex review without making further changes. Summarize the plan and any unresolved review feedback. Report that human review is required before approval.
 - If a Codex review failed, report the failure and stop planning. Do not continue with additional review iterations.
 - Wait for human approval before any implementation work.

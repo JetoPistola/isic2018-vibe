@@ -1,37 +1,57 @@
-"""Albumentations-based image/mask transforms for segmentation.
+"""PIL-based image/mask transforms for segmentation.
 
 The transforms config group's ``_target_`` points at :class:`SegmentationTransform`,
 which is configured with *plain scalar parameters* (image size, augmentation limits,
-normalization statistics). The Albumentations ``Compose`` is constructed in Python so
-that non-YAML-friendly arguments — notably OpenCV interpolation constants — live in code
-rather than as magic integers in YAML.
+normalization statistics). The augmentation, letterbox resize, and tensor conversion are
+implemented directly with Pillow and NumPy/torch so the pipeline carries no OpenCV or
+Albumentations dependency.
+
+Resizing preserves aspect ratio: the longer side is scaled to ``image_size`` and the shorter
+side is center-padded to a square, so non-square inputs are letterboxed rather than stretched.
 
 The wrapper owns the binary-mask contract: regardless of the augmentation pipeline, every
 sample comes out as a float CHW image tensor and a ``{0.0, 1.0}`` ``[1, H, W]`` mask tensor.
+
+Augmentation randomness is drawn from NumPy's global legacy RNG (``np.random.*``) rather than a
+fresh ``np.random.default_rng()`` so that augmentation is reproducible under the training
+seeding path: ``train.py`` calls ``pl.seed_everything(cfg.seed, workers=True)``, which seeds the
+global NumPy RNG and reseeds each DataLoader worker deterministically.
 """
 
 from __future__ import annotations
 
 from collections.abc import Sequence
 
-import albumentations as A  # pyright: ignore[reportMissingTypeStubs]  # no stubs / py.typed
-import cv2
 import numpy as np
 import torch
-from albumentations.pytorch import ToTensorV2  # pyright: ignore[reportMissingTypeStubs]  # no stubs
+from PIL import Image, ImageEnhance
 
 # ImageNet statistics — sensible defaults because smp encoders are ImageNet-pretrained.
 IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
 IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
+
+# The eight elements of the D4 dihedral group, expressed as PIL transpose operations.
+# ``None`` is the identity; the rest cover the three 90-degree rotations, two flips, and two
+# diagonal transposes.
+_D4_OPS: tuple[Image.Transpose | None, ...] = (
+    None,
+    Image.Transpose.ROTATE_90,
+    Image.Transpose.ROTATE_180,
+    Image.Transpose.ROTATE_270,
+    Image.Transpose.FLIP_LEFT_RIGHT,
+    Image.Transpose.FLIP_TOP_BOTTOM,
+    Image.Transpose.TRANSPOSE,
+    Image.Transpose.TRANSVERSE,
+)
 
 
 class SegmentationTransform:
     """Callable that augments an image/mask pair and returns float tensors.
 
     Built from plain parameters so it can be instantiated directly from Hydra YAML.
-    ``__call__`` runs the Albumentations ``Compose`` (which ends in ``ToTensorV2``) and
-    then enforces the mask contract in plain tensor code: shape ``[1, H, W]``, dtype
-    ``float32``, values binarized to ``{0.0, 1.0}``.
+    ``__call__`` applies optional augmentations, a letterbox resize to ``image_size`` that
+    preserves aspect ratio via center padding, and normalization, then enforces the mask
+    contract: shape ``[1, H, W]``, dtype ``float32``, values binarized to ``{0.0, 1.0}``.
     """
 
     def __init__(
@@ -52,42 +72,6 @@ class SegmentationTransform:
         self.contrast_limit = contrast_limit
         self.normalize_mean = tuple(normalize_mean)
         self.normalize_std = tuple(normalize_std)
-        self._compose = self._build_compose()
-
-    def _build_compose(self) -> A.Compose:
-        steps: list[A.BasicTransform] = []
-        if self.enable_d4:
-            # D4: the 8-element dihedral group (flips + 90-degree rotations).
-            steps.append(A.D4(p=1.0))
-        if self.rotate_limit > 0.0:
-            # Mild rotation; nearest-neighbor on the mask keeps it binary.
-            steps.append(
-                A.Affine(
-                    rotate=(-self.rotate_limit, self.rotate_limit),
-                    mask_interpolation=cv2.INTER_NEAREST,
-                    p=0.5,
-                )
-            )
-        if self.brightness_limit > 0.0 or self.contrast_limit > 0.0:
-            steps.append(
-                A.RandomBrightnessContrast(
-                    brightness_limit=self.brightness_limit,
-                    contrast_limit=self.contrast_limit,
-                    p=0.5,
-                )
-            )
-        steps.append(
-            A.Resize(
-                height=self.image_size,
-                width=self.image_size,
-                mask_interpolation=cv2.INTER_NEAREST,
-            )
-        )
-        steps.append(A.Normalize(mean=self.normalize_mean, std=self.normalize_std))
-        steps.append(ToTensorV2())
-        # Compose types its transforms list invariantly; our list of BasicTransform
-        # subclasses is correct at runtime.
-        return A.Compose(steps)  # pyright: ignore[reportArgumentType]
 
     def __call__(self, image: np.ndarray, mask: np.ndarray) -> dict[str, torch.Tensor]:
         """Apply the pipeline to an HWC uint8 image and an HxW mask.
@@ -95,21 +79,74 @@ class SegmentationTransform:
         Returns a dict with ``image`` (``float32`` CHW) and ``mask`` (``float32``
         ``[1, H, W]`` binary) tensors.
         """
-        result = self._compose(image=image, mask=mask)
-        image_tensor = result["image"]
-        mask_tensor = result["mask"]
-        if not isinstance(image_tensor, torch.Tensor):  # pragma: no cover - defensive
-            image_tensor = torch.as_tensor(image_tensor)
-        if not isinstance(mask_tensor, torch.Tensor):  # pragma: no cover - defensive
-            mask_tensor = torch.as_tensor(mask_tensor)
-        return {"image": image_tensor.float(), "mask": _to_binary_mask(mask_tensor)}
+        image_pil = Image.fromarray(image).convert("RGB")
+        mask_pil = Image.fromarray(mask).convert("L")
+
+        image_pil, mask_pil = self._augment(image_pil, mask_pil)
+        image_pil, mask_pil = self._letterbox(image_pil, mask_pil)
+
+        return {"image": self._image_to_tensor(image_pil), "mask": _mask_to_binary_tensor(mask_pil)}
+
+    def _augment(self, image: Image.Image, mask: Image.Image) -> tuple[Image.Image, Image.Image]:
+        """Apply the configured augmentations to an image/mask pair (train-time only)."""
+        if self.enable_d4:
+            op = _D4_OPS[np.random.randint(len(_D4_OPS))]
+            if op is not None:
+                image = image.transpose(op)
+                mask = mask.transpose(op)
+        if self.rotate_limit > 0.0 and np.random.random() < 0.5:
+            angle = float(np.random.uniform(-self.rotate_limit, self.rotate_limit))
+            # expand=False keeps the spatial size fixed before letterboxing; corners fill with
+            # 0 (background). Nearest on the mask keeps it binary.
+            image = image.rotate(angle, resample=Image.Resampling.BILINEAR, expand=False, fillcolor=0)
+            mask = mask.rotate(angle, resample=Image.Resampling.NEAREST, expand=False, fillcolor=0)
+        if self.brightness_limit > 0.0 and np.random.random() < 0.5:
+            factor = 1.0 + float(np.random.uniform(-self.brightness_limit, self.brightness_limit))
+            image = ImageEnhance.Brightness(image).enhance(factor)
+        if self.contrast_limit > 0.0 and np.random.random() < 0.5:
+            factor = 1.0 + float(np.random.uniform(-self.contrast_limit, self.contrast_limit))
+            image = ImageEnhance.Contrast(image).enhance(factor)
+        return image, mask
+
+    def _letterbox(self, image: Image.Image, mask: Image.Image) -> tuple[Image.Image, Image.Image]:
+        """Resize preserving aspect ratio, then center-pad to a square ``image_size``."""
+        width, height = image.size
+        scale = self.image_size / max(width, height)
+        # max(1, ...) guards against extreme aspect ratios rounding the short side to 0.
+        new_width = max(1, round(width * scale))
+        new_height = max(1, round(height * scale))
+
+        image = image.resize((new_width, new_height), resample=Image.Resampling.BILINEAR)
+        mask = mask.resize((new_width, new_height), resample=Image.Resampling.NEAREST)
+
+        pad_left = (self.image_size - new_width) // 2
+        pad_top = (self.image_size - new_height) // 2
+
+        image_canvas = Image.new("RGB", (self.image_size, self.image_size), color=0)
+        mask_canvas = Image.new("L", (self.image_size, self.image_size), color=0)
+        image_canvas.paste(image, (pad_left, pad_top))
+        mask_canvas.paste(mask, (pad_left, pad_top))
+        return image_canvas, mask_canvas
+
+    def _image_to_tensor(self, image: Image.Image) -> torch.Tensor:
+        """Convert an RGB PIL image to a normalized ``float32`` CHW tensor."""
+        array = np.asarray(image, dtype=np.float32) / 255.0
+        # torch.from_numpy is typed with an unknown ndarray parameter; the result is a Tensor.
+        tensor = torch.from_numpy(array).permute(2, 0, 1).contiguous()  # pyright: ignore[reportUnknownMemberType]
+        mean = torch.tensor(self.normalize_mean, dtype=torch.float32).view(3, 1, 1)
+        std = torch.tensor(self.normalize_std, dtype=torch.float32).view(3, 1, 1)
+        return (tensor - mean) / std
 
 
-def _to_binary_mask(mask: torch.Tensor) -> torch.Tensor:
-    """Normalize a mask tensor to a binary ``float32`` tensor of shape ``[1, H, W]``."""
-    if mask.ndim == 2:
-        mask = mask.unsqueeze(0)
-    elif mask.ndim == 3 and mask.shape[0] != 1:
-        # ToTensorV2 leaves an HxWxC mask as [H, W, C]; move/collapse to a single channel.
-        mask = mask.permute(2, 0, 1)[:1]
-    return (mask.float() > 0.5).float()
+def _mask_to_binary_tensor(mask: Image.Image) -> torch.Tensor:
+    """Convert an ``L`` PIL mask to a binary ``float32`` tensor of shape ``[1, H, W]``.
+
+    Thresholding at ``> 0.5`` treats any positive label as foreground, so it handles both
+    ``{0, 1}`` masks (e.g. the synthetic dataset) and ``{0, 255}`` masks (e.g. ISIC PNGs).
+    Nearest-neighbor resize/rotation keeps the mask in its discrete label set, so no
+    intermediate values arise.
+    """
+    array = np.asarray(mask, dtype=np.float32)
+    # torch.from_numpy is typed with an unknown ndarray parameter; the result is a Tensor.
+    tensor = torch.from_numpy(array).unsqueeze(0)  # pyright: ignore[reportUnknownMemberType]
+    return (tensor > 0.5).float()

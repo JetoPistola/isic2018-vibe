@@ -33,7 +33,7 @@ Strict type checking is enforced. In practice:
   `# pyright: ignore[<rule>]` only when a suppression is genuinely necessary,
   with a comment explaining why.
 
-Some ML dependencies (`albumentations`, `segmentation-models-pytorch`) ship no type
+Some ML dependencies (`segmentation-models-pytorch`) ship no type
 stubs or `py.typed` marker, and no stub packages exist for them. Rather than relaxing
 strict mode globally, the few unstubbed imports carry a narrowly scoped
 `# pyright: ignore[reportMissingTypeStubs]` at the import line. Strict checking
