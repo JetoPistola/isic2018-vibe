@@ -25,7 +25,7 @@ from hydra.utils import instantiate
 from lightning.pytorch.callbacks import LearningRateMonitor, ModelCheckpoint
 from omegaconf import DictConfig
 
-from isic2018.callbacks import BestMetricsTracker
+from isic2018.callbacks import BestMetricsTracker, WandbValImageLogger
 from isic2018.logging_utils import setup_logging
 
 CONFIG_PATH = "../../configs"
@@ -60,7 +60,9 @@ def _build_fold_logger(cfg: DictConfig, output_dir: Path, group: str, name: str)
     return instantiate(cfg.logger, name=name, group=group, save_dir=str(output_dir))
 
 
-def _build_fold_callbacks(fold_dir: Path, tracker: BestMetricsTracker, *, logging_enabled: bool) -> list[pl.Callback]:
+def _build_fold_callbacks(
+    fold_dir: Path, tracker: BestMetricsTracker, *, logging_enabled: bool, num_val_images: int = 5
+) -> list[pl.Callback]:
     """Callbacks for a single fold, built independently so checkpoint paths never collide."""
     callbacks: list[pl.Callback] = [
         ModelCheckpoint(
@@ -75,8 +77,11 @@ def _build_fold_callbacks(fold_dir: Path, tracker: BestMetricsTracker, *, loggin
         tracker,
     ]
     if logging_enabled:
-        # LearningRateMonitor requires a logger; only add it when one is present.
+        # LearningRateMonitor and the W&B image logger both require a logger; only add them
+        # when one is present. A fresh image logger per fold keeps its cached selection
+        # scoped to the fold's validation set.
         callbacks.append(LearningRateMonitor(logging_interval="epoch"))
+        callbacks.append(WandbValImageLogger(num_images=num_val_images))
     return callbacks
 
 
@@ -171,7 +176,9 @@ def run_cv(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, Any]:
         logger = _build_fold_logger(cfg, output_dir, group, f"fold{fold}")
         logging_enabled = logger is not False
         tracker = BestMetricsTracker(monitor=MONITOR, mode=MONITOR_MODE)
-        callbacks = _build_fold_callbacks(fold_dir, tracker, logging_enabled=logging_enabled)
+        callbacks = _build_fold_callbacks(
+            fold_dir, tracker, logging_enabled=logging_enabled, num_val_images=int(cfg.get("num_val_images", 5))
+        )
 
         # default_root_dir is overridden explicitly so the config's ${hydra:runtime.output_dir}
         # interpolation is never resolved (it only resolves under an active Hydra run).

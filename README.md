@@ -88,12 +88,21 @@ summary is set from its best checkpoint; and a final per-fold + overall-mean sum
 written to `cv_summary.yaml` (in the run dir), logged to the console, and recorded in a
 grouped `cv-summary` W&B run. Fold checkpoints are kept under per-fold subdirectories.
 
+When W&B is enabled, each epoch also logs `num_val_images` validation prediction overlays
+(default 5) under the `val/predictions` key — the input image with ground-truth and
+predicted masks overlaid. A fixed set of validation images is used per fold (deterministic,
+so the same images are comparable across epochs and reruns). Set `num_val_images=0` to
+disable image logging.
+
 > **W&B is online by default** here (the user-requested behavior), so it needs credentials
 > (`wandb login` or `WANDB_API_KEY`). Without them, run offline or disable logging:
 
 ```bash
 # number of folds / resolution / batch size / epochs
 uv run isic2018-crossval num_folds=5 image_size=384 data.batch_size=4 trainer.max_epochs=20
+
+# number of validation prediction overlays logged to W&B each epoch (0 disables)
+uv run isic2018-crossval num_val_images=8
 
 # offline W&B (local run files, no network) or disable experiment logging entirely
 uv run isic2018-crossval logger.mode=offline

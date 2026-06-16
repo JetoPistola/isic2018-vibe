@@ -74,6 +74,9 @@ def test_run_cv_with_offline_wandb(
             config_name="crossval",
             overrides=[
                 "logger.mode=offline",
+                # Keep this test focused on runner/W&B wiring; the image callback is covered
+                # by dedicated unit tests.
+                "num_val_images=0",
                 *_BASE_OVERRIDES,
                 f"data.image_dir={image_dir}",
                 f"data.mask_dir={mask_dir}",

@@ -22,3 +22,5 @@ image_size: 384
 threshold: 0.5
 task_name: isic2018-cv
 log_level: INFO
+# Number of validation prediction overlays logged to W&B each epoch (0 disables).
+num_val_images: 5
