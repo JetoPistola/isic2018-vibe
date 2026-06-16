@@ -23,4 +23,12 @@ threshold: 0.5
 task_name: isic2018-cv
 log_level: INFO
 # Number of validation prediction overlays logged to W&B each epoch (0 disables).
-num_val_images: 5
+num_val_images: 6
+
+# Cross-validation trains on real data, so it overrides the shared group defaults that the
+# single-run (synthetic, offline) path keeps minimal: pretrained encoder weights and more
+# epochs. (_self_ in the defaults list applies these over the model/trainer group configs.)
+model:
+  encoder_weights: imagenet
+trainer:
+  max_epochs: 25

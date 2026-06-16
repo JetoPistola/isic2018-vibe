@@ -15,7 +15,7 @@ fold: 0
 num_folds: ${num_folds}
 split_seed: ${split_seed}
 
-batch_size: 8
+batch_size: 16
 num_workers: 4
 pin_memory: false
 persistent_workers: true

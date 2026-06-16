@@ -83,13 +83,17 @@ data/ISIC2018_Task1_Training_GroundTruth/  # ISIC_*_segmentation.png masks
 uv run isic2018-crossval                       # 5-fold CV, online W&B
 ```
 
+Unlike the synthetic single-run defaults, cross-validation is tuned for real training: it
+defaults to a pretrained ImageNet `resnet18` encoder (downloads on first use), `batch_size=16`,
+and `trainer.max_epochs=25`. Override any of these on the command line as needed.
+
 Per-epoch loss/metrics stream to Weights & Biases during each fold; every fold's W&B run
 summary is set from its best checkpoint; and a final per-fold + overall-mean summary is
 written to `cv_summary.yaml` (in the run dir), logged to the console, and recorded in a
 grouped `cv-summary` W&B run. Fold checkpoints are kept under per-fold subdirectories.
 
 When W&B is enabled, each epoch also logs `num_val_images` validation prediction overlays
-(default 5) under the `val/predictions` key — the input image with ground-truth and
+(default 6) under the `val/predictions` key — the input image with ground-truth and
 predicted masks overlaid. A fixed set of validation images is used per fold (deterministic,
 so the same images are comparable across epochs and reruns). Set `num_val_images=0` to
 disable image logging.

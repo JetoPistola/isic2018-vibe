@@ -27,5 +27,5 @@ def test_crossval_config_composes(hydra_cleanup: None) -> None:
     assert cfg.data._target_.endswith("ISICCrossValDataModule")
     # Cross-validation reports to W&B online by default.
     assert cfg.logger.mode == "online"
-    # Per-epoch validation image logging defaults to 5 images.
-    assert cfg.num_val_images == 5
+    # Per-epoch validation image logging defaults to 6 images.
+    assert cfg.num_val_images == 6
