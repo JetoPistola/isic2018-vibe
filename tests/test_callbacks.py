@@ -81,6 +81,53 @@ def test_tracker_captures_best_epoch_and_agrees_with_checkpoint(tmp_path: Path) 
     assert float(checkpoint.best_model_score) == pytest.approx(tracker.best_metrics["val/isic_score"])
 
 
+def test_tracker_state_dict_round_trip() -> None:
+    tracker = BestMetricsTracker(monitor="val/isic_score", mode="max")
+    tracker.best_score = 0.7
+    tracker.best_epoch = 3
+    tracker.best_metrics = {"val/isic_score": 0.7, "val/dice": 0.8}
+
+    restored = BestMetricsTracker(monitor="val/isic_score", mode="max")
+    restored.load_state_dict(tracker.state_dict())
+
+    assert restored.best_score == pytest.approx(0.7)
+    assert restored.best_epoch == 3
+    assert restored.best_metrics == {"val/isic_score": 0.7, "val/dice": 0.8}
+
+
+def test_tracker_state_is_persisted_in_last_checkpoint(tmp_path: Path) -> None:
+    """The tracker's best-so-far is written into ``last.ckpt`` (so a resumed fold restores it).
+
+    The scores increase so the best is the *final* epoch: this fails if ``BestMetricsTracker``
+    ever runs after ``ModelCheckpoint`` (the checkpoint would capture stale pre-final-epoch
+    state). Uses the production ``_build_fold_callbacks`` to pin that ordering.
+    """
+    from isic2018.cross_validate import _build_fold_callbacks  # pyright: ignore[reportPrivateUsage]
+
+    increasing_scores = [0.1, 0.3, 0.5]
+    tracker = BestMetricsTracker(monitor="val/isic_score", mode="max")
+    callbacks = _build_fold_callbacks(tmp_path, tracker, logging_enabled=False, num_val_images=0)
+    trainer = Trainer(
+        max_epochs=len(increasing_scores),
+        callbacks=callbacks,
+        logger=False,
+        enable_progress_bar=False,
+        enable_model_summary=False,
+        default_root_dir=str(tmp_path),
+        num_sanity_val_steps=0,
+    )
+    trainer.fit(_ToyModule(increasing_scores), _loader(), _loader())
+
+    ckpt = torch.load(tmp_path / "checkpoints" / "last.ckpt", weights_only=False)
+    saved_state = ckpt["callbacks"][tracker.state_key]
+
+    restored = BestMetricsTracker(monitor="val/isic_score", mode="max")
+    restored.load_state_dict(saved_state)
+    assert restored.best_epoch == 2  # the final, best epoch
+    assert restored.best_metrics is not None
+    assert restored.best_metrics["val/isic_score"] == pytest.approx(0.5)
+
+
 # --- WandbValImageLogger ------------------------------------------------------------------
 
 

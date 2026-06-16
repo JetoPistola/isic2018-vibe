@@ -109,6 +109,34 @@ uv run isic2018-crossval logger.mode=offline
 uv run isic2018-crossval logger=none
 ```
 
+#### Resuming an interrupted run
+
+Cross-validation is restartable. If a run is interrupted, re-run it into the **same** output
+directory to continue from where it stopped:
+
+```bash
+uv run isic2018-crossval hydra.run.dir=outputs/2026-06-16/12-00-00
+```
+
+The unit of restart is the fold: completed folds are skipped (each writes a
+`fold_{i}/fold_result.yaml` marker when it finishes), and a fold interrupted mid-training
+resumes from its `fold_{i}/checkpoints/last.ckpt`. Each fold's existing W&B run is continued
+rather than duplicated.
+
+The configuration is pinned from the original run via the `crossval_config.yaml` snapshot
+written on the first run, so on a restart **every override other than `hydra.run.dir` is
+ignored** — changing e.g. `logger=none`, `num_folds`, or data paths on the resume command has
+no effect. To change configuration, start a new run. Note that `crossval_config.yaml` (not
+Hydra's `.hydra/config.yaml`, which still reflects the restart invocation's overrides) is the
+authoritative pinned config.
+
+Two caveats, both fine under normal use: a restart must be launched from the **same working
+directory** as the original run (data paths and the run dir resolve from the launch
+directory); and a fold's per-fold W&B `best/*` summary fields are best-effort across an
+interruption (if a fold is interrupted in the narrow window after its result marker is written
+but before its W&B summary is set, the resumed run skips that fold and leaves its W&B summary
+unset — the authoritative `cv_summary.yaml`/`fold_result.yaml` are unaffected).
+
 ### Device auto-selection
 
 `trainer.accelerator=auto` picks CUDA, Apple MPS, or CPU automatically. Automated
@@ -122,6 +150,11 @@ Each run writes to a timestamped Hydra directory under `outputs/` (git-ignored),
 including the resolved config (`config_resolved.yaml`), a `train.log` file, checkpoints,
 and — when W&B is `offline`/`online` — the local `wandb/` run files (under the run's
 `save_dir`). A repo-root `wandb/` and `checkpoints/` are git-ignored as a fallback.
+
+The cross-validation run dir additionally holds the restart artifacts (see
+[Resuming an interrupted run](#resuming-an-interrupted-run)): a `crossval_config.yaml` config
+snapshot and, per fold, `fold_{i}/fold_result.yaml`, `fold_{i}/checkpoints/last.ckpt`, and
+`fold_{i}/wandb_run_id.txt`.
 
 ### Real vs. synthetic data
 

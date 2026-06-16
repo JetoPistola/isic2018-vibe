@@ -29,6 +29,12 @@ class BestMetricsTracker(Callback):
     Captured values are converted to plain Python floats so they serialize cleanly to YAML
     and to W&B run summaries.
 
+    The best-so-far state is checkpointable via :meth:`state_dict`/:meth:`load_state_dict`, so
+    Lightning persists it inside the training checkpoint and restores it when a fold is resumed
+    with ``ckpt_path``. For the persisted snapshot to include the current epoch, this callback
+    must run *before* ``ModelCheckpoint`` writes the checkpoint in ``on_validation_end`` — the
+    cross-validation runner orders it first in the callbacks list for exactly this reason.
+
     Args:
         monitor: Metric key to track (e.g. ``"val/isic_score"``).
         mode: ``"max"`` or ``"min"`` — the direction in which the monitor improves.
@@ -63,6 +69,20 @@ class BestMetricsTracker(Callback):
         self.best_metrics = {
             key: float(value) for key, value in metrics.items() if key.startswith("val/")
         }
+
+    def state_dict(self) -> dict[str, Any]:
+        """Persist the best-so-far state so it survives a checkpointed fold resume."""
+        return {
+            "best_score": self.best_score,
+            "best_epoch": self.best_epoch,
+            "best_metrics": self.best_metrics,
+        }
+
+    def load_state_dict(self, state_dict: dict[str, Any]) -> None:
+        """Restore the best-so-far state captured by :meth:`state_dict`."""
+        self.best_score = state_dict.get("best_score")
+        self.best_epoch = state_dict.get("best_epoch")
+        self.best_metrics = state_dict.get("best_metrics")
 
 
 # W&B mask-overlay class labels: binary foreground/background segmentation.
