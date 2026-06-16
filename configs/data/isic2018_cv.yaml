@@ -1,0 +1,21 @@
+_target_: isic2018.data.crossval_datamodule.ISICCrossValDataModule
+
+# Real ISIC 2018 Task 1 training split — the only data used by cross-validation.
+# Resolved against the launch directory so it works regardless of Hydra's chdir setting;
+# the console script must be run from a repository checkout.
+image_dir: ${hydra:runtime.cwd}/data/ISIC2018_Task1-2_Training_Input
+mask_dir: ${hydra:runtime.cwd}/data/ISIC2018_Task1_Training_GroundTruth
+
+train_transform: ${transforms.train}
+eval_transform: ${transforms.eval}
+
+# fold is overridden per fold by the runner; num_folds follows the top-level value so the
+# fold count is a single source of truth (the runner loops over the same value).
+fold: 0
+num_folds: ${num_folds}
+split_seed: ${split_seed}
+
+batch_size: 8
+num_workers: 4
+pin_memory: false
+persistent_workers: true

@@ -1,0 +1,24 @@
+defaults:
+  - data: isic2018_cv
+  - transforms: default
+  - model: unet
+  - loss: bce_dice
+  - module: segmentation
+  - optimizer: adamw
+  - scheduler: none
+  # wandb_online = the wandb logger but online by default (the user wants cloud reporting).
+  # `logger=none` disables it; `logger.mode=offline` switches to local run files.
+  - logger: wandb_online
+  - trainer: default
+  - _self_
+  - override hydra/job_logging: disabled
+  - override hydra/hydra_logging: disabled
+
+# Top-level keys interpolated by the reused config groups and read by the runner.
+seed: 42
+split_seed: 42
+num_folds: 5
+image_size: 384
+threshold: 0.5
+task_name: isic2018-cv
+log_level: INFO

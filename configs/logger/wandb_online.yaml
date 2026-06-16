@@ -1,0 +1,7 @@
+defaults:
+  - wandb
+
+# Same as the wandb logger but online by default (used by the cross-validation runner, which
+# the user wants reporting to the cloud). Selecting `logger=none` swaps the whole group off;
+# `logger.mode=offline` flips just the mode back to local run files.
+mode: online

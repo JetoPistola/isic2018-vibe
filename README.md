@@ -65,6 +65,41 @@ uv run isic2018-train logger=none
 uv run isic2018-train scheduler=cosine
 ```
 
+### Cross-validation on real ISIC 2018 data
+
+`isic2018-crossval` trains K models with K-fold cross-validation on the **real** ISIC 2018
+Task 1 **training** split. It uses only the training images — the official ISIC
+validation/test splits are never touched; each fold trains on `(K-1)/K` of the training
+images and validates on the held-out `1/K` fold.
+
+It expects the real data under `data/` (git-ignored), run from a repository checkout:
+
+```text
+data/ISIC2018_Task1-2_Training_Input/      # ISIC_*.jpg images
+data/ISIC2018_Task1_Training_GroundTruth/  # ISIC_*_segmentation.png masks
+```
+
+```bash
+uv run isic2018-crossval                       # 5-fold CV, online W&B
+```
+
+Per-epoch loss/metrics stream to Weights & Biases during each fold; every fold's W&B run
+summary is set from its best checkpoint; and a final per-fold + overall-mean summary is
+written to `cv_summary.yaml` (in the run dir), logged to the console, and recorded in a
+grouped `cv-summary` W&B run. Fold checkpoints are kept under per-fold subdirectories.
+
+> **W&B is online by default** here (the user-requested behavior), so it needs credentials
+> (`wandb login` or `WANDB_API_KEY`). Without them, run offline or disable logging:
+
+```bash
+# number of folds / resolution / batch size / epochs
+uv run isic2018-crossval num_folds=5 image_size=384 data.batch_size=4 trainer.max_epochs=20
+
+# offline W&B (local run files, no network) or disable experiment logging entirely
+uv run isic2018-crossval logger.mode=offline
+uv run isic2018-crossval logger=none
+```
+
 ### Device auto-selection
 
 `trainer.accelerator=auto` picks CUDA, Apple MPS, or CPU automatically. Automated
@@ -79,18 +114,19 @@ including the resolved config (`config_resolved.yaml`), a `train.log` file, chec
 and — when W&B is `offline`/`online` — the local `wandb/` run files (under the run's
 `save_dir`). A repo-root `wandb/` and `checkpoints/` are git-ignored as a fallback.
 
-### Using real ISIC 2018 data later
+### Real vs. synthetic data
 
-The data module is dataset-agnostic. To train on real data, add a `Dataset` whose items
-match the `{"image": [C, H, W], "mask": [1, H, W]}` contract (reading image/mask files
-from disk) and a `configs/data/isic2018.yaml` pointing the `dataset` `_target_` at it;
-then run `uv run isic2018-train data=isic2018`. The transform config and everything
+A real file-backed dataset already exists: `isic2018.data.isic_dataset.ISICDataset` reads
+ISIC image/mask files from disk and yields the same
+`{"image": [C, H, W], "mask": [1, H, W]}` contract as the synthetic dataset. It is used by
+the cross-validation path (`isic2018-crossval`, see above) via
+`ISICCrossValDataModule`.
+
+The single-run `isic2018-train` path still defaults to the **synthetic** `FakeISICDataset`
+so it runs end-to-end with no real data. To point a single training run at the real dataset
+instead, add a `configs/data/*.yaml` wiring `ISICDataModule.dataset` at `ISICDataset` (or a
+fold-free wrapper) and select it with `data=...`; the transform config and everything
 downstream stay unchanged.
-
-The data module calls the dataset factory per split as
-`dataset(length=..., seed=..., transform=...)`, so a real dataset should accept (or ignore,
-e.g. via `**kwargs`) those keyword arguments — `transform` is required; `length`/`seed` are
-meaningful for the synthetic generator and can be ignored by a file-backed dataset.
 
 See [docs/coding-standards.md](docs/coding-standards.md) for project
 conventions.
