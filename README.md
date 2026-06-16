@@ -54,6 +54,9 @@ uv run isic2018-train image_size=256 data.batch_size=4 trainer.max_epochs=20
 # profile and the execution device (see "Device auto-selection")
 uv run isic2018-train device=cpu trainer.accelerator=cpu
 
+# model: resnet18-encoder UNet (default, `unet_resnet18`) or a heavier ConvNeXt-Tiny variant
+uv run isic2018-train model=unet_convnext_tiny
+
 # pretrained ImageNet encoder weights (downloads on first use)
 uv run isic2018-train model.encoder_weights=imagenet
 
@@ -87,7 +90,7 @@ uv run isic2018-crossval                       # 5-fold CV, online W&B
 Unlike the synthetic single-run defaults, cross-validation is tuned for real training: it
 defaults to a pretrained ImageNet `resnet18` encoder (downloads on first use), the CPU/MPS
 baseline `batch_size=16` (the auto-selected `gpu` profile raises this to `32` with a sqrt-scaled
-`lr`; see [Device auto-selection](#device-auto-selection)), and `trainer.max_epochs=25`. Override
+`lr`; see [Device auto-selection](#device-auto-selection)), and `trainer.max_epochs=50`. Override
 any of these on the command line as needed.
 
 Per-epoch loss/metrics stream to Weights & Biases during each fold; every fold's W&B run

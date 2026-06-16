@@ -1,7 +1,0 @@
-_target_: segmentation_models_pytorch.Unet
-encoder_name: resnet18
-# null keeps the default run fully offline (no ImageNet download). Set to `imagenet`
-# for real training to use pretrained encoder weights.
-encoder_weights: null
-in_channels: 3
-classes: 1

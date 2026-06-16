@@ -1,7 +1,7 @@
 defaults:
   - data: isic2018_cv
   - transforms: default
-  - model: unet
+  - model: unet_resnet18
   - loss: bce_dice
   - module: segmentation
   - optimizer: adamw
@@ -32,4 +32,4 @@ num_val_images: 6
 model:
   encoder_weights: imagenet
 trainer:
-  max_epochs: 25
+  max_epochs: 50

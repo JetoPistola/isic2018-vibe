@@ -1,7 +1,7 @@
 defaults:
   - data: fake_isic
   - transforms: default
-  - model: unet
+  - model: unet_resnet18
   - loss: bce_dice
   - module: segmentation
   - optimizer: adamw

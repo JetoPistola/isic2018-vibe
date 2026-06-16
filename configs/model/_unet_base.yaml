@@ -1,0 +1,9 @@
+# Shared SMP UNet settings. Encoder-specific configs (unet_resnet18, unet_convnext_tiny) extend
+# this via their defaults list and set encoder_name. Not meant to be selected directly: it leaves
+# encoder_name unset, so `model=_unet_base` would fail at instantiation.
+_target_: segmentation_models_pytorch.Unet
+# null keeps a run fully offline (no ImageNet download). Set to `imagenet` for real training to
+# use pretrained encoder weights.
+encoder_weights: null
+in_channels: 3
+classes: 1
