@@ -21,6 +21,10 @@ def test_console_script_runs(tmp_path: Path) -> None:
             "run",
             "isic2018-train",
             "trainer=fast_dev_run",
+            # Pin the device profile and execution device so the run is host-independent.
+            "device=cpu",
+            "trainer.accelerator=cpu",
+            "trainer.devices=1",
             "logger=none",
             "model.encoder_weights=null",
             "image_size=64",

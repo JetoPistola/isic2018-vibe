@@ -5,10 +5,11 @@ defaults:
   - loss: bce_dice
   - module: segmentation
   - optimizer: adamw
-  - scheduler: none
+  - scheduler: cosine
   - logger: wandb
   - callbacks: default
   - trainer: default
+  - device: ${detect_device:}
   - _self_
   - override hydra/job_logging: disabled
   - override hydra/hydra_logging: disabled

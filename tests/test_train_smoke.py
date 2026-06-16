@@ -22,6 +22,11 @@ def test_fast_dev_run_completes(tmp_path: Path, hydra_cleanup: None) -> None:
             config_name="config",
             overrides=[
                 "trainer=fast_dev_run",
+                # Pin device profile and execution device so the test is host-independent
+                # (the gpu profile would otherwise activate, and accelerator=auto train on CUDA).
+                "device=cpu",
+                "trainer.accelerator=cpu",
+                "trainer.devices=1",
                 "logger=none",
                 "model.encoder_weights=null",
                 "image_size=64",
@@ -51,6 +56,10 @@ def test_run_entrypoint_in_process(tmp_path: Path, hydra_cleanup: None) -> None:
         cfg = compose(
             config_name="config",
             overrides=[
+                # Pin device profile and execution device so the test is host-independent.
+                "device=cpu",
+                "trainer.accelerator=cpu",
+                "trainer.devices=1",
                 "logger=none",
                 "model.encoder_weights=null",
                 "image_size=64",

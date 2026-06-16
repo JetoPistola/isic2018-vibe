@@ -33,7 +33,12 @@ from lightning.pytorch.callbacks import LearningRateMonitor, ModelCheckpoint
 from omegaconf import DictConfig, OmegaConf
 
 from isic2018.callbacks import BestMetricsTracker, WandbValImageLogger
+from isic2018.device import apply_matmul_precision, register_device_resolver
 from isic2018.logging_utils import setup_logging
+
+# The device-profile resolver must be registered before Hydra composes the config (the defaults
+# list references ${detect_device:}); registering at import is early enough for @hydra.main.
+register_device_resolver()
 
 CONFIG_PATH = "../../configs"
 CONFIG_DIR = (Path(__file__).parent / CONFIG_PATH).resolve()
@@ -218,6 +223,10 @@ def run_cv(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, Any]:
     setup_logging(level=cfg.get("log_level", "INFO"), log_file=output_dir / "cross_validate.log")
     if resumed:
         log.info("Resuming cross-validation with pinned config from %s", output_dir / CONFIG_SNAPSHOT_NAME)
+
+    # Apply the (pinned) device profile's matmul precision before any fold trains. Placed after
+    # _pin_config so a restart uses the original profile's setting, not a restart-time override.
+    apply_matmul_precision(cfg)
 
     num_folds = int(cfg.num_folds)
     if num_folds < 2:

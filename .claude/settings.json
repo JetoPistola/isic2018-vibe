@@ -8,13 +8,16 @@
       "Bash(uv run *)",
       "Bash(uv sync *)",
       "Bash(uvx pyright *)",
+      "Bash(uvx ruff check *)",
 
       "Bash(python3 *)",
+      "Bash(python *)",
 
       "Bash(cat *)",
       "Bash(cd *)",
       "Bash(echo *)",
       "Bash(find *)",
+      "Bash(grep *)",
       "Bash(ls *)",
       "Bash(sed *)",
 

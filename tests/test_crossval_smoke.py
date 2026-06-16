@@ -12,6 +12,11 @@ import isic2018.cross_validate as cv
 from isic2018.cross_validate import CONFIG_DIR, run_cv
 
 _BASE_OVERRIDES = [
+    # Pin the device profile and execution device so these training smoke tests are
+    # host-independent (otherwise a CUDA host activates the gpu profile and trains on GPU).
+    "device=cpu",
+    "trainer.accelerator=cpu",
+    "trainer.devices=1",
     "model.encoder_weights=null",
     "image_size=64",
     "num_folds=2",

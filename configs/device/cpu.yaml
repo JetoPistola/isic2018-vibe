@@ -1,0 +1,4 @@
+# @package _global_
+# CPU profile: keep the conservative base defaults (precision 32, few workers, no pin_memory,
+# baseline batch_size/lr). TF32 matmul is CUDA-only, so disable it here.
+float32_matmul_precision: null

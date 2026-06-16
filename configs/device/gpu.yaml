@@ -1,0 +1,14 @@
+# @package _global_
+# GPU profile — assumes a BF16-capable CUDA GPU (Ampere/Hopper, e.g. Lambda A100/H100).
+# On older CUDA GPUs without native bf16, override trainer.precision (e.g. =16-mixed or =32).
+# The batch_size/lr target the real cross-validation path (baseline batch 16 / lr 1e-3); lr follows
+# the sqrt batch-scaling rule (1e-3 * sqrt(2) ~= 1.5e-3), appropriate for AdamW.
+trainer:
+  precision: bf16-mixed      # native bf16 on Ampere/Hopper; no loss scaling, no overflow risk
+data:
+  num_workers: 16            # Lambda A100/H100 instances have many vCPUs; decode/augment is CPU-bound
+  pin_memory: true           # faster host->device copies on CUDA (no-op/undesired on MPS)
+  batch_size: 32             # 2x the CPU/MPS baseline of 16; fits comfortably on A100/H100 at 384px
+optimizer:
+  lr: 1.5e-3                 # ~sqrt(2)*1e-3: sqrt batch scaling, the AdamW-appropriate rule for 2x batch
+float32_matmul_precision: high  # enables TF32 for the fp32 matmuls bf16-mixed leaves in fp32

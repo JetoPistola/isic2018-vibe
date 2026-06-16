@@ -12,8 +12,10 @@ from isic2018.losses.combined import BCEDiceLoss
 from isic2018.models.lit_module import LitSegmentation
 from isic2018.train import CONFIG_DIR
 
-# Small overrides keep instantiation fast and offline.
+# Small overrides keep instantiation fast and offline. device=cpu pins the device profile so the
+# composed config is deterministic regardless of the host's hardware.
 _FAST_OVERRIDES = [
+    "device=cpu",
     "image_size=32",
     "model.encoder_weights=null",
     "data.train_length=4",

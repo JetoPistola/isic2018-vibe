@@ -5,11 +5,12 @@ defaults:
   - loss: bce_dice
   - module: segmentation
   - optimizer: adamw
-  - scheduler: none
+  - scheduler: cosine
   # wandb_online = the wandb logger but online by default (the user wants cloud reporting).
   # `logger=none` disables it; `logger.mode=offline` switches to local run files.
   - logger: wandb_online
   - trainer: default
+  - device: ${detect_device:}
   - _self_
   - override hydra/job_logging: disabled
   - override hydra/hydra_logging: disabled

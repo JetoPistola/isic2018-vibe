@@ -19,7 +19,8 @@ def test_crossval_config_dir_exists() -> None:
 
 def test_crossval_config_composes(hydra_cleanup: None) -> None:
     with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
-        cfg = compose(config_name="crossval", overrides=["num_folds=3"])
+        # device=cpu pins the device profile so the composed config is host-independent.
+        cfg = compose(config_name="crossval", overrides=["device=cpu", "num_folds=3"])
 
     # num_folds is a single source of truth: the datamodule follows the top-level value.
     assert cfg.num_folds == 3

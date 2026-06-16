@@ -1,0 +1,4 @@
+# @package _global_
+# MPS profile: same as CPU today (Apple MPS wants fp32 and unpinned memory just like CPU). Kept as
+# a separate file so MPS-specific tuning can diverge later without touching the CPU profile.
+float32_matmul_precision: null

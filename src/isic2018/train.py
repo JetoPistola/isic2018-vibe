@@ -18,7 +18,12 @@ from hydra.utils import instantiate
 from lightning.pytorch.callbacks import LearningRateMonitor
 from omegaconf import DictConfig, OmegaConf
 
+from isic2018.device import apply_matmul_precision, register_device_resolver
 from isic2018.logging_utils import setup_logging
+
+# The device-profile resolver must be registered before Hydra composes the config (the defaults
+# list references ${detect_device:}); registering at import is early enough for @hydra.main.
+register_device_resolver()
 
 # Resolved to an absolute path relative to this file so it works from any working directory
 # in a repo checkout. An absolute config_path is required for the installed console script:
@@ -62,6 +67,7 @@ def run(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, float]:
     (output_dir / "config_resolved.yaml").write_text(OmegaConf.to_yaml(cfg, resolve=True))
 
     pl.seed_everything(cfg.seed, workers=True)
+    apply_matmul_precision(cfg)
 
     datamodule = instantiate(cfg.data)
     model = instantiate(cfg.model)

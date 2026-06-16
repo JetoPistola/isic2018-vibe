@@ -50,8 +50,9 @@ uv run isic2018-train trainer=fast_dev_run image_size=64
 # resolution / batch size / epochs
 uv run isic2018-train image_size=256 data.batch_size=4 trainer.max_epochs=20
 
-# device is auto-selected (CUDA / MPS / CPU); force CPU if needed
-uv run isic2018-train trainer.accelerator=cpu
+# device profile is auto-selected (CUDA / MPS / CPU); to fully force CPU, pin both the
+# profile and the execution device (see "Device auto-selection")
+uv run isic2018-train device=cpu trainer.accelerator=cpu
 
 # pretrained ImageNet encoder weights (downloads on first use)
 uv run isic2018-train model.encoder_weights=imagenet
@@ -61,8 +62,8 @@ uv run isic2018-train logger.mode=online
 # or disable experiment logging entirely (console/file logging stays on)
 uv run isic2018-train logger=none
 
-# swap learning-rate scheduler
-uv run isic2018-train scheduler=cosine
+# learning-rate scheduler defaults to cosine annealing; disable it with scheduler=none
+uv run isic2018-train scheduler=none
 ```
 
 ### Cross-validation on real ISIC 2018 data
@@ -84,8 +85,10 @@ uv run isic2018-crossval                       # 5-fold CV, online W&B
 ```
 
 Unlike the synthetic single-run defaults, cross-validation is tuned for real training: it
-defaults to a pretrained ImageNet `resnet18` encoder (downloads on first use), `batch_size=16`,
-and `trainer.max_epochs=25`. Override any of these on the command line as needed.
+defaults to a pretrained ImageNet `resnet18` encoder (downloads on first use), the CPU/MPS
+baseline `batch_size=16` (the auto-selected `gpu` profile raises this to `32` with a sqrt-scaled
+`lr`; see [Device auto-selection](#device-auto-selection)), and `trainer.max_epochs=25`. Override
+any of these on the command line as needed.
 
 Per-epoch loss/metrics stream to Weights & Biases during each fold; every fold's W&B run
 summary is set from its best checkpoint; and a final per-fold + overall-mean summary is
@@ -143,10 +146,36 @@ unset — the authoritative `cv_summary.yaml`/`fold_result.yaml` are unaffected)
 
 ### Device auto-selection
 
-`trainer.accelerator=auto` picks CUDA, Apple MPS, or CPU automatically. Automated
-tests run on CPU only; to confirm GPU/MPS selection, run `uv run isic2018-train` and
-check the logged accelerator/device (override with `trainer.accelerator=cpu` to force
-CPU). Precision defaults to `32`, which is MPS-safe.
+Two independent things are selected automatically from the available hardware:
+
+- **Execution device** — `trainer.accelerator=auto` picks CUDA, Apple MPS, or CPU at
+  `Trainer` init.
+- **Device profile** — a `configs/device/` group (`cpu`, `mps`, `gpu`) selected via
+  `- device: ${detect_device:}`, which detects hardware with the same CUDA > MPS > CPU
+  priority. The profile sets training knobs appropriate to the device:
+  - `cpu`/`mps` (identical today): `precision=32` (MPS-safe), 4 dataloader workers, no
+    `pin_memory`, and the baseline `batch_size`/`lr` (16 / `1e-3` for cross-validation).
+  - `gpu`: `precision=bf16-mixed`, 16 workers, `pin_memory=true`, TF32 matmul
+    (`float32_matmul_precision=high`), and a larger `batch_size=32` with a sqrt-scaled
+    `lr=1.5e-3`. This profile assumes a **BF16-capable CUDA GPU** (Ampere/Hopper, e.g.
+    Lambda A100/H100); on an older CUDA GPU override `trainer.precision` (e.g.
+    `trainer.precision=16-mixed` or `=32`). The GPU `batch_size`/`lr` are a starting point
+    following the square-root scaling rule for AdamW — retune if you change the batch size.
+
+Both entrypoints default to a **cosine-annealing LR schedule** (`CosineAnnealingLR` over
+`trainer.max_epochs`); disable it with `scheduler=none`.
+
+`device=` (the profile) and `trainer.accelerator=` (the execution device) are independent:
+forcing `trainer.accelerator=cpu` on a CUDA host still selects the `gpu` profile, and
+`device=cpu` alone does not change where training runs. To **fully force CPU**, pass both:
+`device=cpu trainer.accelerator=cpu`. Force a profile with `device=<cpu|mps|gpu>`. Automated
+tests run on CPU only; to confirm auto-selection, run `uv run isic2018-train --cfg job` and
+inspect the resolved `trainer.precision` / `data.*`, or run a job and check the logged
+accelerator/device.
+
+On a cross-validation restart, the pinned config snapshot reuses the original run's device
+profile — including its `batch_size`, `lr`, and `precision` — and does **not** re-detect
+hardware (see [Resuming an interrupted run](#resuming-an-interrupted-run)).
 
 ### Artifacts and experiment tracking
 
