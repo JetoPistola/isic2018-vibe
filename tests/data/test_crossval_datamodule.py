@@ -80,3 +80,13 @@ def test_rejects_out_of_range_fold(isic_fixture: tuple[Path, Path]) -> None:
     image_dir, mask_dir = isic_fixture
     with pytest.raises(ValueError):
         _make_datamodule(image_dir, mask_dir, fold=3, num_folds=3)
+
+
+def test_forwards_decode_size_to_both_datasets(isic_fixture: tuple[Path, Path]) -> None:
+    image_dir, mask_dir = isic_fixture
+    dm = _make_datamodule(image_dir, mask_dir, decode_size=128)
+    dm.setup("fit")
+
+    assert dm.train_dataset is not None and dm.val_dataset is not None
+    assert dm.train_dataset.decode_size == 128
+    assert dm.val_dataset.decode_size == 128

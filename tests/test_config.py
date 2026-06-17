@@ -65,3 +65,12 @@ def test_swappable_overrides_compose(hydra_cleanup: None) -> None:
     scheduler_partial: Any = instantiate(cfg.scheduler)
     # T_max interpolates from trainer.max_epochs.
     assert scheduler_partial.keywords["T_max"] == cfg.trainer.max_epochs
+
+
+def test_fast_dev_run_resolves_cosine_t_max(hydra_cleanup: None) -> None:
+    """fast_dev_run must define max_epochs so the default cosine scheduler's
+    T_max=${trainer.max_epochs} resolves (otherwise `trainer=fast_dev_run` crashes)."""
+    cfg = _compose([*_FAST_OVERRIDES, "trainer=fast_dev_run"])
+    assert cfg.trainer.max_epochs == 1
+    scheduler_partial: Any = instantiate(cfg.scheduler)
+    assert scheduler_partial.keywords["T_max"] == 1

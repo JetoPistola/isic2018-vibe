@@ -4,8 +4,14 @@ The output contract mirrors the synthetic dataset
 (``{"image": [C, H, W], "mask": [1, H, W]}`` float tensors), so the data module, model,
 loss, and metrics stay dataset-agnostic. Sample discovery pairs each ``<stem>.jpg`` image
 with its ``<stem>_segmentation.png`` mask; the existing :class:`SegmentationTransform`
-owns the HWC-uint8 → tensor conversion and the binary-mask contract (its ``> 0.5``
+owns the resize/augment/normalize pipeline and the binary-mask contract (its ``> 0.5``
 threshold already handles ``{0, 255}`` PNG masks).
+
+Decoded PIL images are passed straight to the transform (no NumPy round-trip), so the transform
+must accept PIL inputs. When ``decode_size`` is set, ``Image.draft`` requests a DCT-scaled JPEG
+decode whose long side stays at least ``decode_size`` (the invariant that keeps the subsequent
+aspect-preserving resize from upscaling), so large source JPEGs are decoded near the training
+resolution instead of in full and then downscaled.
 """
 
 from __future__ import annotations
@@ -18,7 +24,7 @@ import torch
 from PIL import Image
 from torch.utils.data import Dataset
 
-Transform = Callable[[np.ndarray, np.ndarray], dict[str, torch.Tensor]]
+Transform = Callable[[Image.Image | np.ndarray, Image.Image | np.ndarray], dict[str, torch.Tensor]]
 
 _MASK_SUFFIX = "_segmentation.png"
 
@@ -61,21 +67,33 @@ class ISICDataset(Dataset[dict[str, torch.Tensor]]):
     Args:
         samples: Image/mask path pairs (e.g. from :func:`list_isic_samples`, optionally
             subset to a cross-validation fold).
-        transform: Required callable applied to ``(image_hwc_uint8, mask_hw_uint8)`` that
-            returns the final ``{"image", "mask"}`` tensors.
+        transform: Required callable applied to ``(image, mask)`` PIL images that returns the
+            final ``{"image", "mask"}`` tensors.
+        decode_size: When set, the JPEG is decoded via ``Image.draft`` (a DCT-scaled decode hint)
+            keeping its long side at least this value, so large source images are not decoded in
+            full. ``None`` decodes at full resolution. Typically set to the training ``image_size``.
     """
 
-    def __init__(self, samples: Sequence[tuple[Path, Path]], transform: Transform) -> None:
+    def __init__(
+        self,
+        samples: Sequence[tuple[Path, Path]],
+        transform: Transform,
+        decode_size: int | None = None,
+    ) -> None:
+        if decode_size is not None and decode_size <= 0:
+            raise ValueError(f"decode_size must be positive, got {decode_size}")
         self.samples = list(samples)
         self.transform = transform
+        self.decode_size = decode_size
 
     def __len__(self) -> int:
         return len(self.samples)
 
     def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
         image_path, mask_path = self.samples[index]
-        with Image.open(image_path) as image_file:
-            image = np.asarray(image_file.convert("RGB"), dtype=np.uint8)
-        with Image.open(mask_path) as mask_file:
-            mask = np.asarray(mask_file.convert("L"), dtype=np.uint8)
-        return self.transform(image, mask)
+        # The transform is called inside the open-file scope: PIL images are lazy and tied to their
+        # file handle, and draft only takes effect when the image is loaded (here, inside transform).
+        with Image.open(image_path) as image_file, Image.open(mask_path) as mask_file:
+            if self.decode_size is not None:
+                image_file.draft("RGB", (self.decode_size, self.decode_size))
+            return self.transform(image_file, mask_file)

@@ -15,11 +15,12 @@ from pathlib import Path
 import numpy as np
 import torch
 from lightning.pytorch import LightningDataModule
+from PIL import Image
 from torch.utils.data import DataLoader
 
 from isic2018.data.isic_dataset import ISICDataset, list_isic_samples
 
-Transform = Callable[[np.ndarray, np.ndarray], dict[str, torch.Tensor]]
+Transform = Callable[[Image.Image | np.ndarray, Image.Image | np.ndarray], dict[str, torch.Tensor]]
 
 
 def kfold_indices(n: int, num_folds: int, seed: int) -> list[tuple[np.ndarray, np.ndarray]]:
@@ -60,6 +61,9 @@ class ISICCrossValDataModule(LightningDataModule):
         fold: Zero-based fold index to use (must satisfy ``0 <= fold < num_folds``).
         num_folds: Total number of cross-validation folds.
         split_seed: Seed for the deterministic fold partition (independent of the training seed).
+        decode_size: JPEG draft-decode hint forwarded to both datasets (see :class:`ISICDataset`);
+            ``None`` decodes at full resolution. It is the decode resolution, not a resize target —
+            the transforms own ``image_size``.
         batch_size / num_workers / pin_memory / persistent_workers: Dataloader knobs, matching
             :class:`~isic2018.data.datamodule.ISICDataModule`.
     """
@@ -73,6 +77,7 @@ class ISICCrossValDataModule(LightningDataModule):
         fold: int = 0,
         num_folds: int = 5,
         split_seed: int = 42,
+        decode_size: int | None = None,
         batch_size: int = 8,
         num_workers: int = 4,
         pin_memory: bool = False,
@@ -88,6 +93,7 @@ class ISICCrossValDataModule(LightningDataModule):
         self.fold = fold
         self.num_folds = num_folds
         self.split_seed = split_seed
+        self.decode_size = decode_size
         self.batch_size = batch_size
         self.num_workers = num_workers
         self.pin_memory = pin_memory
@@ -105,8 +111,12 @@ class ISICCrossValDataModule(LightningDataModule):
         train_indices, val_indices = kfold_indices(len(samples), self.num_folds, self.split_seed)[self.fold]
         self.train_indices = train_indices
         self.val_indices = val_indices
-        self.train_dataset = ISICDataset([samples[int(i)] for i in train_indices], self.train_transform)
-        self.val_dataset = ISICDataset([samples[int(i)] for i in val_indices], self.eval_transform)
+        self.train_dataset = ISICDataset(
+            [samples[int(i)] for i in train_indices], self.train_transform, decode_size=self.decode_size
+        )
+        self.val_dataset = ISICDataset(
+            [samples[int(i)] for i in val_indices], self.eval_transform, decode_size=self.decode_size
+        )
 
     def _dataloader(self, dataset: ISICDataset, *, shuffle: bool) -> DataLoader[dict[str, torch.Tensor]]:
         return DataLoader(

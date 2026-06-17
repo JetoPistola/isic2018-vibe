@@ -9,6 +9,16 @@ Albumentations dependency.
 Resizing preserves aspect ratio: the longer side is scaled to ``image_size`` and the shorter
 side is center-padded to a square, so non-square inputs are letterboxed rather than stretched.
 
+The pipeline runs as resize -> augment -> pad: the aspect-preserving resize happens first, then
+augmentation runs on the (small) resized but *unpadded* content, and only then is the content
+center-padded to a square. Augmenting unpadded content keeps photometric ops (brightness/contrast)
+from acting on the padding border and keeps rotation operating on content with black corner-fill,
+while making the augmentation work proportional to ``image_size`` rather than the source resolution.
+
+Inputs may be either PIL images or HWC/​HxW NumPy ``uint8`` arrays; both are normalized to PIL in the
+expected mode (``RGB`` for images, ``L`` for masks) at the top of ``__call__``, so the file-backed
+dataset can hand decoded PIL images straight through without a NumPy round-trip.
+
 The wrapper owns the binary-mask contract: regardless of the augmentation pipeline, every
 sample comes out as a float CHW image tensor and a ``{0.0, 1.0}`` ``[1, H, W]`` mask tensor.
 
@@ -49,8 +59,8 @@ class SegmentationTransform:
     """Callable that augments an image/mask pair and returns float tensors.
 
     Built from plain parameters so it can be instantiated directly from Hydra YAML.
-    ``__call__`` applies optional augmentations, a letterbox resize to ``image_size`` that
-    preserves aspect ratio via center padding, and normalization, then enforces the mask
+    ``__call__`` resizes to ``image_size`` preserving aspect ratio, applies optional augmentations
+    to the unpadded content, center-pads to a square, and normalizes, then enforces the mask
     contract: shape ``[1, H, W]``, dtype ``float32``, values binarized to ``{0.0, 1.0}``.
     """
 
@@ -73,17 +83,24 @@ class SegmentationTransform:
         self.normalize_mean = tuple(normalize_mean)
         self.normalize_std = tuple(normalize_std)
 
-    def __call__(self, image: np.ndarray, mask: np.ndarray) -> dict[str, torch.Tensor]:
-        """Apply the pipeline to an HWC uint8 image and an HxW mask.
+    def __call__(
+        self,
+        image: Image.Image | np.ndarray,
+        mask: Image.Image | np.ndarray,
+    ) -> dict[str, torch.Tensor]:
+        """Apply the pipeline to a PIL image/mask or an HWC uint8 image and HxW mask.
 
         Returns a dict with ``image`` (``float32`` CHW) and ``mask`` (``float32``
         ``[1, H, W]`` binary) tensors.
         """
-        image_pil = Image.fromarray(image).convert("RGB")
-        mask_pil = Image.fromarray(mask).convert("L")
+        image_pil = _to_pil(image, "RGB")
+        mask_pil = _to_pil(mask, "L")
 
+        # resize -> augment -> pad: augment the unpadded content so photometric ops never touch the
+        # padding border and rotation operates on content, at ~image_size cost rather than source.
+        image_pil, mask_pil = self._resize(image_pil, mask_pil)
         image_pil, mask_pil = self._augment(image_pil, mask_pil)
-        image_pil, mask_pil = self._letterbox(image_pil, mask_pil)
+        image_pil, mask_pil = self._pad(image_pil, mask_pil)
 
         return {"image": self._image_to_tensor(image_pil), "mask": _mask_to_binary_tensor(mask_pil)}
 
@@ -108,8 +125,13 @@ class SegmentationTransform:
             image = ImageEnhance.Contrast(image).enhance(factor)
         return image, mask
 
-    def _letterbox(self, image: Image.Image, mask: Image.Image) -> tuple[Image.Image, Image.Image]:
-        """Resize preserving aspect ratio, then center-pad to a square ``image_size``."""
+    def _resize(self, image: Image.Image, mask: Image.Image) -> tuple[Image.Image, Image.Image]:
+        """Resize image and mask preserving aspect ratio so the longer side is ``image_size``.
+
+        The target geometry is derived from the *image* and applied to both, so image and mask land
+        on a single shared grid even when their input sizes differ (e.g. a draft-decoded image
+        against a full-resolution mask).
+        """
         width, height = image.size
         scale = self.image_size / max(width, height)
         # max(1, ...) guards against extreme aspect ratios rounding the short side to 0.
@@ -118,9 +140,13 @@ class SegmentationTransform:
 
         image = image.resize((new_width, new_height), resample=Image.Resampling.BILINEAR)
         mask = mask.resize((new_width, new_height), resample=Image.Resampling.NEAREST)
+        return image, mask
 
-        pad_left = (self.image_size - new_width) // 2
-        pad_top = (self.image_size - new_height) // 2
+    def _pad(self, image: Image.Image, mask: Image.Image) -> tuple[Image.Image, Image.Image]:
+        """Center-pad an already-resized image/mask onto a square ``image_size`` black canvas."""
+        width, height = image.size
+        pad_left = (self.image_size - width) // 2
+        pad_top = (self.image_size - height) // 2
 
         image_canvas = Image.new("RGB", (self.image_size, self.image_size), color=0)
         mask_canvas = Image.new("L", (self.image_size, self.image_size), color=0)
@@ -136,6 +162,17 @@ class SegmentationTransform:
         mean = torch.tensor(self.normalize_mean, dtype=torch.float32).view(3, 1, 1)
         std = torch.tensor(self.normalize_std, dtype=torch.float32).view(3, 1, 1)
         return (tensor - mean) / std
+
+
+def _to_pil(data: Image.Image | np.ndarray, mode: str) -> Image.Image:
+    """Normalize a PIL image or HWC/HxW ``uint8`` array to a PIL image in ``mode``.
+
+    A NumPy array is wrapped via ``Image.fromarray``; a PIL image is used as-is. In both cases the
+    result is converted to ``mode`` (``RGB`` for images, ``L`` for masks), which also forces a lazy
+    PIL image to load while its file handle is still open.
+    """
+    image = Image.fromarray(data) if isinstance(data, np.ndarray) else data
+    return image.convert(mode)
 
 
 def _mask_to_binary_tensor(mask: Image.Image) -> torch.Tensor:

@@ -31,6 +31,7 @@ from hydra.core.hydra_config import HydraConfig
 from hydra.utils import instantiate
 from lightning.pytorch.callbacks import LearningRateMonitor, ModelCheckpoint
 from omegaconf import DictConfig, OmegaConf
+from omegaconf.errors import InterpolationResolutionError
 
 from isic2018.callbacks import BestMetricsTracker, WandbValImageLogger
 from isic2018.device import apply_matmul_precision, register_device_resolver
@@ -123,6 +124,22 @@ def _build_fold_callbacks(
 def _finish_logger(logger: Any) -> None:
     """Finalize a W&B run so the next run starts clean and local data is flushed."""
     logger.experiment.finish()
+
+
+def _resolved_config_container(cfg: DictConfig) -> Any:
+    """Return ``cfg`` as a plain container for W&B, resolving interpolations best-effort.
+
+    Normally resolves all interpolations (so W&B records concrete values). If resolution fails —
+    e.g. ``${hydra:runtime.output_dir}`` when ``run_cv`` is driven in-process without an active Hydra
+    job — falls back to the unresolved container instead of aborting the run. Recording the config is
+    a convenience, not a training dependency, so it must never crash the run; the failure is logged at
+    WARNING so an *unexpected* resolution error stays visible rather than being silently swallowed.
+    """
+    try:
+        return OmegaConf.to_container(cfg, resolve=True)
+    except InterpolationResolutionError as exc:
+        log.warning("Could not fully resolve config for W&B; logging unresolved values instead: %s", exc)
+        return OmegaConf.to_container(cfg, resolve=False)
 
 
 def _summarize(fold_results: list[dict[str, Any]]) -> dict[str, Any]:
@@ -299,7 +316,7 @@ def run_cv(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, Any]:
             # the module's saved hyperparameters (just `threshold`). allow_val_change lets a resumed
             # run re-set the identical values without raising.
             logger.experiment.config.update(
-                OmegaConf.to_container(cfg, resolve=True), allow_val_change=True
+                _resolved_config_container(cfg), allow_val_change=True
             )
 
         tracker = BestMetricsTracker(monitor=MONITOR, mode=MONITOR_MODE)
