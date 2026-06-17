@@ -294,6 +294,13 @@ def run_cv(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, Any]:
             # Persist the actual W&B run id before fit, so even an interruption before the first
             # checkpoint leaves a recoverable id to resume rather than starting a duplicate run.
             wandb_id_path.write_text(f"{logger.experiment.id}\n")
+        if logging_enabled:
+            # Record the full resolved (pinned) config on the run; Lightning otherwise logs only
+            # the module's saved hyperparameters (just `threshold`). allow_val_change lets a resumed
+            # run re-set the identical values without raising.
+            logger.experiment.config.update(
+                OmegaConf.to_container(cfg, resolve=True), allow_val_change=True
+            )
 
         tracker = BestMetricsTracker(monitor=MONITOR, mode=MONITOR_MODE)
         callbacks = _build_fold_callbacks(
