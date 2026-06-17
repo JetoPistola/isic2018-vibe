@@ -145,10 +145,30 @@ def _summarize(fold_results: list[dict[str, Any]]) -> dict[str, Any]:
     }
 
 
+def _render_summary_table(summary: dict[str, Any]) -> str:
+    """Render the summary as an aligned text table: one row per fold plus mean/std rows."""
+    metric_keys = sorted(summary["overall"].keys())
+    header = ["fold", "epoch", *metric_keys]
+    rows = [
+        [str(fold["fold"]), str(fold["best_epoch"]), *(f"{fold['metrics'][key]:.4f}" for key in metric_keys)]
+        for fold in summary["folds"]
+    ]
+    mean_row = ["mean", "", *(f"{summary['overall'][key]['mean']:.4f}" for key in metric_keys)]
+    std_row = ["std", "", *(f"{summary['overall'][key]['std']:.4f}" for key in metric_keys)]
+
+    widths = [max(len(cell) for cell in column) for column in zip(header, *rows, mean_row, std_row)]
+
+    def render(cells: list[str]) -> str:
+        return "  ".join(cell.rjust(widths[i]) for i, cell in enumerate(cells))
+
+    separator = "  ".join("-" * width for width in widths)
+    lines = [render(header), separator, *(render(row) for row in rows), separator, render(mean_row), render(std_row)]
+    return "\n".join(lines)
+
+
 def _write_summary(output_dir: Path, summary: dict[str, Any]) -> None:
-    rendered = yaml.safe_dump(summary, sort_keys=False)
-    (output_dir / "cv_summary.yaml").write_text(rendered)
-    log.info("Cross-validation summary:\n%s", rendered)
+    (output_dir / "cv_summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
+    log.info("Cross-validation summary:\n%s", _render_summary_table(summary))
 
 
 def _log_summary_to_wandb(
