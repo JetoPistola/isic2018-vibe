@@ -26,6 +26,17 @@ log_level: INFO
 # Number of validation prediction overlays logged to W&B each epoch (0 disables).
 num_val_images: 6
 
+# After all folds complete, evaluate the K fold checkpoints as a logit-averaging ensemble on the
+# official ISIC 2018 test set, at original resolution, and report the metrics alongside the CV
+# results. Resolved against the launch cwd like the training dirs (so they survive in the pinned
+# snapshot). Set run_ensemble_test=false to skip the auto-run.
+test_image_dir: ${hydra:runtime.cwd}/data/ISIC2018_Task1-2_Test_Input
+test_mask_dir: ${hydra:runtime.cwd}/data/ISIC2018_Task1_Test_GroundTruth
+run_ensemble_test: true
+# Directory to write the ensemble's original-resolution predicted masks (<stem>_segmentation.png).
+# null disables mask export (default). A relative path resolves against the launch cwd.
+save_predicted_masks_dir: null
+
 # Cross-validation trains on real data, so it overrides the shared group defaults that the
 # single-run (synthetic, offline) path keeps minimal: pretrained encoder weights and more
 # epochs. (_self_ in the defaults list applies these over the model/trainer group configs.)

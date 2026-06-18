@@ -89,7 +89,10 @@ def test_decode_size_reduces_decoded_image(tmp_path: Path) -> None:
     real = SegmentationTransform(image_size=decode_size)
     seen: dict[str, tuple[int, int]] = {}
 
-    def spy(img: Image.Image, msk: Image.Image) -> dict[str, torch.Tensor]:
+    def spy(img: Image.Image | np.ndarray, msk: Image.Image | np.ndarray) -> dict[str, torch.Tensor]:
+        # ISICDataset always hands the transform decoded PIL images; narrow before reading .size
+        # (which is a tuple on PIL images but an int on ndarrays).
+        assert isinstance(img, Image.Image)
         seen["image"] = img.size
         return real(img, msk)
 

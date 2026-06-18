@@ -40,6 +40,25 @@ from PIL import Image, ImageEnhance
 IMAGENET_MEAN: tuple[float, float, float] = (0.485, 0.456, 0.406)
 IMAGENET_STD: tuple[float, float, float] = (0.229, 0.224, 0.225)
 
+
+def letterbox_geometry(orig_w: int, orig_h: int, image_size: int) -> tuple[int, int, int, int]:
+    """Return ``(new_w, new_h, pad_left, pad_top)`` for the aspect-preserving letterbox.
+
+    Encodes the exact resize + center-pad geometry :class:`SegmentationTransform` applies: the longer
+    side is scaled to ``image_size`` (``new = max(1, round(dim * scale))``) and the result is centered
+    on a square ``image_size`` canvas (``pad = (image_size - new) // 2``). Shared so the inverse
+    mapping used to project predictions back to original resolution cannot drift from the forward
+    transform.
+    """
+    scale = image_size / max(orig_w, orig_h)
+    # max(1, ...) guards against extreme aspect ratios rounding the short side to 0.
+    new_w = max(1, round(orig_w * scale))
+    new_h = max(1, round(orig_h * scale))
+    pad_left = (image_size - new_w) // 2
+    pad_top = (image_size - new_h) // 2
+    return new_w, new_h, pad_left, pad_top
+
+
 # The eight elements of the D4 dihedral group, expressed as PIL transpose operations.
 # ``None`` is the identity; the rest cover the three 90-degree rotations, two flips, and two
 # diagonal transposes.
@@ -133,10 +152,9 @@ class SegmentationTransform:
         against a full-resolution mask).
         """
         width, height = image.size
-        scale = self.image_size / max(width, height)
-        # max(1, ...) guards against extreme aspect ratios rounding the short side to 0.
-        new_width = max(1, round(width * scale))
-        new_height = max(1, round(height * scale))
+        # Geometry (incl. rounding) is shared with letterbox_geometry so the ensemble's
+        # original-resolution inverse mapping matches this forward resize exactly.
+        new_width, new_height, _pad_left, _pad_top = letterbox_geometry(width, height, self.image_size)
 
         image = image.resize((new_width, new_height), resample=Image.Resampling.BILINEAR)
         mask = mask.resize((new_width, new_height), resample=Image.Resampling.NEAREST)

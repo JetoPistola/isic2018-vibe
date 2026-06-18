@@ -25,6 +25,10 @@ _BASE_OVERRIDES = [
     "trainer.max_epochs=1",
     "+trainer.limit_train_batches=1",
     "+trainer.limit_val_batches=1",
+    # Disable the ensemble auto-run by default so these tests never depend on local test data or the
+    # ${hydra:runtime.cwd} interpolation (run_cv is driven in-process here). The key exists in
+    # crossval.yaml, so no leading "+". Tests covering the ensemble live in test_ensemble_test.py.
+    "run_ensemble_test=false",
 ]
 
 

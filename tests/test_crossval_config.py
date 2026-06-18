@@ -5,7 +5,7 @@ from hydra import compose, initialize_config_dir
 from hydra.core.global_hydra import GlobalHydra
 from omegaconf import OmegaConf
 
-from isic2018.cross_validate import CONFIG_DIR, _resolved_config_container
+from isic2018.cross_validate import CONFIG_DIR, _resolved_config_container  # pyright: ignore[reportPrivateUsage]
 
 
 @pytest.fixture

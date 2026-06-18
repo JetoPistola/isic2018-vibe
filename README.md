@@ -98,6 +98,49 @@ summary is set from its best checkpoint; and a final per-fold + overall-mean sum
 written to `cv_summary.yaml` (in the run dir), logged to the console, and recorded in a
 grouped `cv-summary` W&B run. Fold checkpoints are kept under per-fold subdirectories.
 
+#### Ensemble test on the official test set
+
+After all folds complete, the K best fold checkpoints are evaluated as a single
+**logit-averaging ensemble** on the official ISIC 2018 Task 1 **test** split
+(`data/ISIC2018_Task1-2_Test_Input` + `data/ISIC2018_Task1_Test_GroundTruth`): per image the K
+models' logits are averaged and the prediction is scored at the image's **original resolution**
+(the eval transform's aspect-preserving letterbox is inverted), matching the official ISIC scoring.
+Only the ensemble result is produced — per-model test metrics are not. The metrics
+(`test/dice`, `test/iou`, `test/isic_score`) are appended to the console summary, written into
+`cv_summary.yaml` under a `test_ensemble` section, recorded on the `cv-summary` W&B run, and saved
+to `ensemble_test.yaml`. The test step is skipped (with a warning, leaving the validation results
+intact) when the test data is absent; set `run_ensemble_test=false` to skip it explicitly.
+
+```bash
+# disable the automatic ensemble test
+uv run isic2018-crossval run_ensemble_test=false
+
+# point at a different test set
+uv run isic2018-crossval test_image_dir=/path/to/images test_mask_dir=/path/to/masks
+
+# also export the ensemble's original-resolution predicted masks (off by default)
+uv run isic2018-crossval save_predicted_masks_dir=outputs/ensemble_masks
+```
+
+The same evaluation can be run standalone against a **completed** cross-validation run directory:
+
+```bash
+uv run isic2018-ensemble-test hydra.run.dir=outputs/2026-06-16/12-00-00
+```
+
+Here `hydra.run.dir` is the cross-validation run directory being evaluated (its checkpoints and
+pinned `crossval_config.yaml`). The **architecture and transforms come from that pinned config**,
+while the **`logger`, `test_image_dir`/`test_mask_dir`, `save_predicted_masks_dir`, and
+inference-only loader/device knobs (`data.batch_size`/`num_workers`/`pin_memory`,
+`trainer.accelerator`) come from the current invocation** — so the test set, logging, mask export,
+and inference batch/device are chosen at evaluation time. Unlike the auto-run, a standalone run
+**fails loudly** if the test data or checkpoints are missing. Predicted masks are written as
+`<stem>_segmentation.png` ({0,255}); a relative `save_predicted_masks_dir` resolves against the
+launch directory. As with restarts, because `crossval_config.yaml` is saved unresolved, run the
+standalone script from the **same working directory** as the original run (or pass explicit
+`test_image_dir`/`test_mask_dir`). Inference uses the auto-detected accelerator unless
+`trainer.accelerator=cpu` forces CPU.
+
 When W&B is enabled, each epoch also logs `num_val_images` validation prediction overlays
 (default 6) under the `val/predictions` key — the input image with ground-truth and
 predicted masks overlaid. A fixed set of validation images is used per fold (deterministic,
@@ -190,7 +233,8 @@ and — when W&B is `offline`/`online` — the local `wandb/` run files (under t
 The cross-validation run dir additionally holds the restart artifacts (see
 [Resuming an interrupted run](#resuming-an-interrupted-run)): a `crossval_config.yaml` config
 snapshot and, per fold, `fold_{i}/fold_result.yaml`, `fold_{i}/checkpoints/last.ckpt`, and
-`fold_{i}/wandb_run_id.txt`.
+`fold_{i}/wandb_run_id.txt`. After a successful ensemble test it also holds `ensemble_test.yaml`
+(the ensemble's original-resolution test metrics).
 
 ### Real vs. synthetic data
 

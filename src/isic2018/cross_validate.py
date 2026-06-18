@@ -33,6 +33,7 @@ from lightning.pytorch.callbacks import LearningRateMonitor, ModelCheckpoint
 from omegaconf import DictConfig, OmegaConf
 from omegaconf.errors import InterpolationResolutionError
 
+from isic2018 import ensemble_test
 from isic2018.callbacks import BestMetricsTracker, WandbValImageLogger
 from isic2018.device import apply_matmul_precision, register_device_resolver
 from isic2018.logging_utils import setup_logging
@@ -173,7 +174,8 @@ def _render_summary_table(summary: dict[str, Any]) -> str:
     mean_row = ["mean", "", *(f"{summary['overall'][key]['mean']:.4f}" for key in metric_keys)]
     std_row = ["std", "", *(f"{summary['overall'][key]['std']:.4f}" for key in metric_keys)]
 
-    widths = [max(len(cell) for cell in column) for column in zip(header, *rows, mean_row, std_row)]
+    # header/rows/mean_row/std_row are all built from the same metric_keys, so they are equal length.
+    widths = [max(len(cell) for cell in column) for column in zip(header, *rows, mean_row, std_row, strict=True)]
 
     def render(cells: list[str]) -> str:
         return "  ".join(cell.rjust(widths[i]) for i, cell in enumerate(cells))
@@ -185,7 +187,12 @@ def _render_summary_table(summary: dict[str, Any]) -> str:
 
 def _write_summary(output_dir: Path, summary: dict[str, Any]) -> None:
     (output_dir / "cv_summary.yaml").write_text(yaml.safe_dump(summary, sort_keys=False))
-    log.info("Cross-validation summary:\n%s", _render_summary_table(summary))
+    table = _render_summary_table(summary)
+    ensemble = summary.get("test_ensemble")
+    if ensemble:
+        ensemble_lines = "\n".join(f"  {key}: {value:.4f}" for key, value in sorted(ensemble.items()))
+        table = f"{table}\n\nEnsemble test (original resolution):\n{ensemble_lines}"
+    log.info("Cross-validation summary:\n%s", table)
 
 
 def _log_summary_to_wandb(
@@ -211,7 +218,39 @@ def _log_summary_to_wandb(
     for key, stats in summary["overall"].items():
         experiment.summary[f"overall/{key}/mean"] = stats["mean"]
         experiment.summary[f"overall/{key}/std"] = stats["std"]
+    ensemble = summary.get("test_ensemble")
+    if ensemble:
+        for key, value in ensemble.items():
+            experiment.summary[f"test_ensemble/{key.removeprefix('test/')}"] = value
     _finish_logger(logger)
+
+
+def _maybe_run_ensemble_test(cfg: DictConfig, output_dir: Path) -> dict[str, float] | None:
+    """Run the logit-averaging ensemble test, or return ``None`` on a guarded skip.
+
+    The ensemble test is optional reporting and must never abort an otherwise-successful
+    cross-validation run, so this wrapper converts the narrow, expected "no test step possible"
+    conditions — :class:`~isic2018.ensemble_test.TestDataUnavailableError` (test data
+    unconfigured/unresolvable/missing) and :class:`~isic2018.ensemble_test.EnsembleCheckpointError`
+    (checkpoint layout) — into a warning + ``None``. Every other failure (a real bug or environment
+    problem) propagates and fails the run, per the failure policy. The result is always recomputed
+    against the current checkpoints (no cache read-back) so it can never be stale; on success the
+    metrics are persisted to ``ensemble_test.yaml`` as an artifact.
+    """
+    if not cfg.get("run_ensemble_test", True):
+        log.info("Ensemble test disabled (run_ensemble_test=false); skipping.")
+        return None
+    device = ensemble_test.select_inference_device(cfg)
+    try:
+        metrics = ensemble_test.evaluate_ensemble(
+            cfg, output_dir, device, save_masks_dir=cfg.get("save_predicted_masks_dir")
+        )
+    except (ensemble_test.TestDataUnavailableError, ensemble_test.EnsembleCheckpointError) as exc:
+        log.warning("Skipping ensemble test: %s", exc)
+        return None
+    (output_dir / ensemble_test.ENSEMBLE_RESULT_NAME).write_text(yaml.safe_dump(metrics, sort_keys=False))
+    log.info("Ensemble test metrics (original resolution): %s", metrics)
+    return metrics
 
 
 # Restart artifacts written under the run's output directory.
@@ -315,9 +354,7 @@ def run_cv(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, Any]:
             # Record the full resolved (pinned) config on the run; Lightning otherwise logs only
             # the module's saved hyperparameters (just `threshold`). allow_val_change lets a resumed
             # run re-set the identical values without raising.
-            logger.experiment.config.update(
-                _resolved_config_container(cfg), allow_val_change=True
-            )
+            logger.experiment.config.update(_resolved_config_container(cfg), allow_val_change=True)
 
         tracker = BestMetricsTracker(monitor=MONITOR, mode=MONITOR_MODE)
         callbacks = _build_fold_callbacks(
@@ -359,7 +396,13 @@ def run_cv(cfg: DictConfig, output_dir: Path | None = None) -> dict[str, Any]:
         fold_results.append(result)
 
     summary = _summarize(fold_results)
+    # Write the validation-only summary first so cv_summary.yaml is durably persisted regardless of
+    # the (optionally fatal) ensemble step; rewrite it with the ensemble metrics on success.
     _write_summary(output_dir, summary)
+    ensemble_metrics = _maybe_run_ensemble_test(cfg, output_dir)
+    if ensemble_metrics is not None:
+        summary["test_ensemble"] = ensemble_metrics
+        _write_summary(output_dir, summary)
     _log_summary_to_wandb(cfg, output_dir, group, fold_results, summary)
     return summary
 

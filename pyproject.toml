@@ -22,6 +22,7 @@ dependencies = [
 [project.scripts]
 isic2018-train = "isic2018.train:main"
 isic2018-crossval = "isic2018.cross_validate:main"
+isic2018-ensemble-test = "isic2018.ensemble_test:main"
 
 [build-system]
 requires = ["hatchling>=1.27"]
