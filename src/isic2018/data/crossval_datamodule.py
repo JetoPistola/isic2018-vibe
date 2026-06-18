@@ -1,10 +1,9 @@
 """K-fold cross-validation data module for the real ISIC 2018 training split.
 
-Unlike :class:`~isic2018.data.datamodule.ISICDataModule` (which builds length/seed-based
-synthetic splits), this module partitions the *real* training images into ``num_folds``
-folds and exposes the ``fold``-th train/validation split. It deliberately provides only
-train and validation dataloaders: the official ISIC validation/test splits are never used,
-and "validation" here means the held-out fold of the training data.
+This module partitions the *real* training images into ``num_folds`` folds and exposes the
+``fold``-th train/validation split. It deliberately provides only train and validation
+dataloaders: the official ISIC validation/test splits are never used, and "validation" here
+means the held-out fold of the training data.
 """
 
 from __future__ import annotations
@@ -64,8 +63,7 @@ class ISICCrossValDataModule(LightningDataModule):
         decode_size: JPEG draft-decode hint forwarded to both datasets (see :class:`ISICDataset`);
             ``None`` decodes at full resolution. It is the decode resolution, not a resize target —
             the transforms own ``image_size``.
-        batch_size / num_workers / pin_memory / persistent_workers: Dataloader knobs, matching
-            :class:`~isic2018.data.datamodule.ISICDataModule`.
+        batch_size / num_workers / pin_memory / persistent_workers: Dataloader knobs.
     """
 
     def __init__(

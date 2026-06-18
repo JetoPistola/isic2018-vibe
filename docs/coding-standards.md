@@ -57,8 +57,8 @@ so tests import it directly (no `sys.path` manipulation).
 - Hydra configuration files live in the `configs/` directory at the repo root,
   grouped into one subdirectory per swappable component (`data/`, `model/`, `loss/`,
   `optimizer/`, `scheduler/`, `trainer/`, `logger/`, `callbacks/`, `transforms/`).
-  They are **not** packaged into the wheel, so the `isic2018-train` console script is
-  supported only from a repo checkout.
+  They are **not** packaged into the wheel, so the `isic2018-crossval` /
+  `isic2018-ensemble-test` console scripts are supported only from a repo checkout.
 - Hydra run artifacts (`outputs/`, `multirun/`) are git-ignored.
 - The `check-yaml` pre-commit hook validates YAML files. Standard Hydra configs
   pass with the default settings. If multi-document files or custom YAML tags

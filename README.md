@@ -25,49 +25,15 @@ uv run pre-commit run --all-files    # run all pre-commit hooks
 ## Training
 
 The training pipeline uses [PyTorch Lightning](https://lightning.ai/) and
-[Hydra](https://hydra.cc/). It currently trains on a **synthetic** dataset
-(`FakeISICDataset`) behind a real `LightningDataModule`, so the full machinery —
-model, BCE+Dice loss, Dice/IoU/ISIC metrics, augmentations, logging — runs
-end-to-end without real data.
+[Hydra](https://hydra.cc/). The supported workflow is K-fold cross-validation on the
+**real** ISIC 2018 Task 1 training split (`isic2018-crossval`), followed by a
+logit-averaging ensemble test of the fold checkpoints on the official test split
+(`isic2018-ensemble-test`). The full machinery — model, BCE+Dice loss, Dice/IoU/ISIC
+metrics, augmentations, logging — runs through this single path.
 
-```bash
-uv run isic2018-train                       # default run (offline W&B, auto device)
-```
-
-The default run is fully offline (no W&B login, no pretrained-weight download) and
-finishes in a couple of minutes on a MacBook M4. For a near-instant smoke run:
-
-```bash
-uv run isic2018-train trainer=fast_dev_run image_size=64
-```
-
-> The `isic2018-train` console script must be run from a **repository checkout** — the
-> Hydra configs in `configs/` are not packaged into the installed wheel.
-
-### Common overrides
-
-```bash
-# resolution / batch size / epochs
-uv run isic2018-train image_size=256 data.batch_size=4 trainer.max_epochs=20
-
-# device profile is auto-selected (CUDA / MPS / CPU); to fully force CPU, pin both the
-# profile and the execution device (see "Device auto-selection")
-uv run isic2018-train device=cpu trainer.accelerator=cpu
-
-# model: resnet18-encoder UNet (default, `unet_resnet18`) or a heavier ConvNeXt-Tiny variant
-uv run isic2018-train model=unet_convnext_tiny
-
-# pretrained ImageNet encoder weights (downloads on first use)
-uv run isic2018-train model.encoder_weights=imagenet
-
-# Weights & Biases: offline (default) -> online cloud tracking
-uv run isic2018-train logger.mode=online
-# or disable experiment logging entirely (console/file logging stays on)
-uv run isic2018-train logger=none
-
-# learning-rate scheduler defaults to cosine annealing; disable it with scheduler=none
-uv run isic2018-train scheduler=none
-```
+> The `isic2018-crossval` / `isic2018-ensemble-test` console scripts must be run from a
+> **repository checkout** — the Hydra configs in `configs/` are not packaged into the
+> installed wheel.
 
 ### Cross-validation on real ISIC 2018 data
 
@@ -87,11 +53,11 @@ data/ISIC2018_Task1_Training_GroundTruth/  # ISIC_*_segmentation.png masks
 uv run isic2018-crossval                       # 5-fold CV, online W&B
 ```
 
-Unlike the synthetic single-run defaults, cross-validation is tuned for real training: it
-defaults to a pretrained ImageNet `resnet18` encoder (downloads on first use), the CPU/MPS
-baseline `batch_size=16` (the auto-selected `gpu` profile raises this to `32` with a sqrt-scaled
-`lr`; see [Device auto-selection](#device-auto-selection)), and `trainer.max_epochs=50`. Override
-any of these on the command line as needed.
+Cross-validation is tuned for real training: it defaults to a pretrained ImageNet `resnet18`
+encoder (downloads on first use), the CPU/MPS baseline `batch_size=16` (the auto-selected `gpu`
+profile raises this to `32` with a sqrt-scaled `lr`; see
+[Device auto-selection](#device-auto-selection)), and `trainer.max_epochs=50`. Override any of
+these on the command line as needed.
 
 Per-epoch loss/metrics stream to Weights & Biases during each fold; every fold's W&B run
 summary is set from its best checkpoint; and a final per-fold + overall-mean summary is
@@ -157,6 +123,15 @@ uv run isic2018-crossval num_folds=5 image_size=384 data.batch_size=4 trainer.ma
 # number of validation prediction overlays logged to W&B each epoch (0 disables)
 uv run isic2018-crossval num_val_images=8
 
+# model: resnet18-encoder UNet (default, `unet_resnet18`) or a heavier ConvNeXt-Tiny variant
+uv run isic2018-crossval model=unet_convnext_tiny
+
+# pretrained ImageNet encoder weights default to `imagenet`; train from scratch with null
+uv run isic2018-crossval model.encoder_weights=null
+
+# learning-rate scheduler defaults to cosine annealing; disable it with scheduler=none
+uv run isic2018-crossval scheduler=none
+
 # offline W&B (local run files, no network) or disable experiment logging entirely
 uv run isic2018-crossval logger.mode=offline
 uv run isic2018-crossval logger=none
@@ -200,7 +175,7 @@ Two independent things are selected automatically from the available hardware:
   `- device: ${detect_device:}`, which detects hardware with the same CUDA > MPS > CPU
   priority. The profile sets training knobs appropriate to the device:
   - `cpu`/`mps` (identical today): `precision=32` (MPS-safe), 4 dataloader workers, no
-    `pin_memory`, and the baseline `batch_size`/`lr` (16 / `1e-3` for cross-validation).
+    `pin_memory`, and the baseline `batch_size`/`lr` (`16` / `1e-3`).
   - `gpu`: `precision=bf16-mixed`, 16 workers, `pin_memory=true`, TF32 matmul
     (`float32_matmul_precision=high`), and a larger `batch_size=32` with a sqrt-scaled
     `lr=1.5e-3`. This profile assumes a **BF16-capable CUDA GPU** (Ampere/Hopper, e.g.
@@ -208,14 +183,14 @@ Two independent things are selected automatically from the available hardware:
     `trainer.precision=16-mixed` or `=32`). The GPU `batch_size`/`lr` are a starting point
     following the square-root scaling rule for AdamW — retune if you change the batch size.
 
-Both entrypoints default to a **cosine-annealing LR schedule** (`CosineAnnealingLR` over
+Cross-validation defaults to a **cosine-annealing LR schedule** (`CosineAnnealingLR` over
 `trainer.max_epochs`); disable it with `scheduler=none`.
 
 `device=` (the profile) and `trainer.accelerator=` (the execution device) are independent:
 forcing `trainer.accelerator=cpu` on a CUDA host still selects the `gpu` profile, and
 `device=cpu` alone does not change where training runs. To **fully force CPU**, pass both:
 `device=cpu trainer.accelerator=cpu`. Force a profile with `device=<cpu|mps|gpu>`. Automated
-tests run on CPU only; to confirm auto-selection, run `uv run isic2018-train --cfg job` and
+tests run on CPU only; to confirm auto-selection, run `uv run isic2018-crossval --cfg job` and
 inspect the resolved `trainer.precision` / `data.*`, or run a job and check the logged
 accelerator/device.
 
@@ -226,29 +201,15 @@ hardware (see [Resuming an interrupted run](#resuming-an-interrupted-run)).
 ### Artifacts and experiment tracking
 
 Each run writes to a timestamped Hydra directory under `outputs/` (git-ignored),
-including the resolved config (`config_resolved.yaml`), a `train.log` file, checkpoints,
-and — when W&B is `offline`/`online` — the local `wandb/` run files (under the run's
-`save_dir`). A repo-root `wandb/` and `checkpoints/` are git-ignored as a fallback.
+including a `cross_validate.log` file, the per-fold checkpoints, and — when W&B is
+`offline`/`online` — the local `wandb/` run files (under the run's `save_dir`). A
+repo-root `wandb/` and `checkpoints/` are git-ignored as a fallback.
 
 The cross-validation run dir additionally holds the restart artifacts (see
 [Resuming an interrupted run](#resuming-an-interrupted-run)): a `crossval_config.yaml` config
 snapshot and, per fold, `fold_{i}/fold_result.yaml`, `fold_{i}/checkpoints/last.ckpt`, and
 `fold_{i}/wandb_run_id.txt`. After a successful ensemble test it also holds `ensemble_test.yaml`
 (the ensemble's original-resolution test metrics).
-
-### Real vs. synthetic data
-
-A real file-backed dataset already exists: `isic2018.data.isic_dataset.ISICDataset` reads
-ISIC image/mask files from disk and yields the same
-`{"image": [C, H, W], "mask": [1, H, W]}` contract as the synthetic dataset. It is used by
-the cross-validation path (`isic2018-crossval`, see above) via
-`ISICCrossValDataModule`.
-
-The single-run `isic2018-train` path still defaults to the **synthetic** `FakeISICDataset`
-so it runs end-to-end with no real data. To point a single training run at the real dataset
-instead, add a `configs/data/*.yaml` wiring `ISICDataModule.dataset` at `ISICDataset` (or a
-fold-free wrapper) and select it with `data=...`; the transform config and everything
-downstream stay unchanged.
 
 See [docs/coding-standards.md](docs/coding-standards.md) for project
 conventions.

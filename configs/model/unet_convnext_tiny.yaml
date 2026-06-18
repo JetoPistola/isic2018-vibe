@@ -1,5 +1,5 @@
 # ConvNeXt-Tiny encoder via SMP's timm-universal integration (the `tu-` prefix). Heavier and
-# stronger than the default resnet18; use for real training rather than the offline smoke run.
+# stronger than the default resnet18 (select with model=unet_convnext_tiny).
 defaults:
   - _unet_base
 encoder_name: tu-convnext_tiny

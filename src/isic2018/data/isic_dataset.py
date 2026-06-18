@@ -1,8 +1,7 @@
 """File-backed ISIC 2018 segmentation dataset reading images and masks from disk.
 
-The output contract mirrors the synthetic dataset
-(``{"image": [C, H, W], "mask": [1, H, W]}`` float tensors), so the data module, model,
-loss, and metrics stay dataset-agnostic. Sample discovery pairs each ``<stem>.jpg`` image
+Each item is a ``{"image": [C, H, W], "mask": [1, H, W]}`` pair of float tensors, so the data
+module, model, loss, and metrics stay dataset-agnostic. Sample discovery pairs each ``<stem>.jpg`` image
 with its ``<stem>_segmentation.png`` mask; the existing :class:`SegmentationTransform`
 owns the resize/augment/normalize pipeline and the binary-mask contract (its ``> 0.5``
 threshold already handles ``{0, 255}`` PNG masks).
@@ -51,9 +50,7 @@ def list_isic_samples(image_dir: str | Path, mask_dir: str | Path) -> list[tuple
     for image_path in sorted(image_dir.glob("*.jpg"), key=lambda p: p.stem):
         mask_path = mask_dir / f"{image_path.stem}{_MASK_SUFFIX}"
         if not mask_path.is_file():
-            raise FileNotFoundError(
-                f"Missing segmentation mask for image {image_path.name}: expected {mask_path}"
-            )
+            raise FileNotFoundError(f"Missing segmentation mask for image {image_path.name}: expected {mask_path}")
         samples.append((image_path, mask_path))
 
     if not samples:

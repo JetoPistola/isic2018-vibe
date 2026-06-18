@@ -13,8 +13,8 @@ its last checkpoint, and continues each fold's existing W&B run. The configurati
 to the original run via a ``crossval_config.yaml`` snapshot, so restart-time overrides (other
 than ``hydra.run.dir``) are ignored.
 
-Like ``train.py``, the ``configs/`` directory lives at the repo root, so the
-``isic2018-crossval`` console script is supported only from a repository checkout.
+The ``configs/`` directory lives at the repo root, so the ``isic2018-crossval`` console
+script is supported only from a repository checkout.
 """
 
 from __future__ import annotations

@@ -1,4 +1,4 @@
-# Default model: a lightweight resnet18-encoder UNet, fast enough for the offline smoke run.
+# Default model: a lightweight resnet18-encoder UNet.
 # See unet_convnext_tiny.yaml for a heavier, stronger alternative (select with model=...).
 defaults:
   - _unet_base

@@ -37,9 +37,9 @@ run_ensemble_test: true
 # null disables mask export (default). A relative path resolves against the launch cwd.
 save_predicted_masks_dir: null
 
-# Cross-validation trains on real data, so it overrides the shared group defaults that the
-# single-run (synthetic, offline) path keeps minimal: pretrained encoder weights and more
-# epochs. (_self_ in the defaults list applies these over the model/trainer group configs.)
+# Cross-validation trains on real data, so it sets a pretrained ImageNet encoder and a full
+# epoch budget over the shared group defaults. (_self_ in the defaults list applies these over
+# the model/trainer group configs.)
 model:
   encoder_weights: imagenet
 trainer:

@@ -24,8 +24,8 @@ sample comes out as a float CHW image tensor and a ``{0.0, 1.0}`` ``[1, H, W]`` 
 
 Augmentation randomness is drawn from NumPy's global legacy RNG (``np.random.*``) rather than a
 fresh ``np.random.default_rng()`` so that augmentation is reproducible under the training
-seeding path: ``train.py`` calls ``pl.seed_everything(cfg.seed, workers=True)``, which seeds the
-global NumPy RNG and reseeds each DataLoader worker deterministically.
+seeding path: ``cross_validate.py`` calls ``pl.seed_everything(cfg.seed + fold, workers=True)``,
+which seeds the global NumPy RNG and reseeds each DataLoader worker deterministically.
 """
 
 from __future__ import annotations
@@ -197,7 +197,7 @@ def _mask_to_binary_tensor(mask: Image.Image) -> torch.Tensor:
     """Convert an ``L`` PIL mask to a binary ``float32`` tensor of shape ``[1, H, W]``.
 
     Thresholding at ``> 0.5`` treats any positive label as foreground, so it handles both
-    ``{0, 1}`` masks (e.g. the synthetic dataset) and ``{0, 255}`` masks (e.g. ISIC PNGs).
+    ``{0, 1}`` masks and ``{0, 255}`` masks (e.g. ISIC PNGs).
     Nearest-neighbor resize/rotation keeps the mask in its discrete label set, so no
     intermediate values arise.
     """

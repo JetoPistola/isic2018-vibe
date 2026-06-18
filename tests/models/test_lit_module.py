@@ -5,11 +5,31 @@ from lightning.pytorch import Trainer
 from torch import nn
 from torch.optim import AdamW, Optimizer
 from torch.optim.lr_scheduler import CosineAnnealingLR
-from torch.utils.data import DataLoader
+from torch.utils.data import DataLoader, Dataset
 
-from isic2018.data.fake_dataset import FakeISICDataset
 from isic2018.losses.combined import BCEDiceLoss
 from isic2018.models.lit_module import LitSegmentation
+
+
+class _RandomSegmentationDataset(Dataset[dict[str, torch.Tensor]]):
+    """Tiny in-test dataset yielding the {"image": [C,H,W], "mask": [1,H,W]} contract.
+
+    The finite-loss check only needs well-formed batches through Trainer.fit, not realistic
+    imagery, so images are random and masks are random binary tensors.
+    """
+
+    def __init__(self, length: int, image_size: int) -> None:
+        self.length = length
+        self.image_size = image_size
+
+    def __len__(self) -> int:
+        return self.length
+
+    def __getitem__(self, index: int) -> dict[str, torch.Tensor]:
+        generator = torch.Generator().manual_seed(index)
+        image = torch.rand(3, self.image_size, self.image_size, generator=generator)
+        mask = (torch.rand(1, self.image_size, self.image_size, generator=generator) > 0.5).float()
+        return {"image": image, "mask": mask}
 
 
 class TinyModel(nn.Module):
@@ -51,7 +71,7 @@ def test_configure_optimizers_with_scheduler() -> None:
 
 def test_steps_produce_finite_loss() -> None:
     module = _module()
-    dataset = FakeISICDataset(length=4, image_size=16)
+    dataset = _RandomSegmentationDataset(length=4, image_size=16)
     loader: DataLoader[dict[str, torch.Tensor]] = DataLoader(dataset, batch_size=2)
     trainer = Trainer(
         fast_dev_run=True,

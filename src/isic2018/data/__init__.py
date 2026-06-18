@@ -1,1 +1,1 @@
-"""Data loading: synthetic dataset, transforms, and the Lightning data module."""
+"""Data loading: the file-backed ISIC dataset, transforms, and the cross-validation data module."""

@@ -13,7 +13,7 @@ from hydra.core.global_hydra import GlobalHydra
 from omegaconf import OmegaConf
 
 from isic2018 import device
-from isic2018.train import CONFIG_DIR
+from isic2018.cross_validate import CONFIG_DIR
 
 
 @pytest.fixture
@@ -31,9 +31,7 @@ def hydra_cleanup() -> Iterator[None]:
         (False, False, "cpu"),
     ],
 )
-def test_detect_device_priority(
-    monkeypatch: pytest.MonkeyPatch, cuda: bool, mps: bool, expected: str
-) -> None:
+def test_detect_device_priority(monkeypatch: pytest.MonkeyPatch, cuda: bool, mps: bool, expected: str) -> None:
     """detect_device follows Lightning's accelerator=auto priority: CUDA > MPS > CPU."""
     import torch
 
@@ -59,36 +57,28 @@ _GPU = {
     "float32_matmul_precision": "high",
 }
 
-# CPU/MPS keep each entrypoint's baseline batch size (real CV vs. synthetic single-run); the gpu
-# profile overrides both to 32. Asserted separately because the baseline differs per entrypoint.
-_BASELINE_BATCH = {"config": 8, "crossval": 16}
+# CPU/MPS keep the cross-validation baseline batch size; the gpu profile overrides it to 32.
+_BASELINE_BATCH = 16
 
 
-@pytest.mark.parametrize("config_name", ["config", "crossval"])
 @pytest.mark.parametrize(
     ("profile", "expected"),
     [("cpu", _CPU_MPS), ("mps", _CPU_MPS), ("gpu", _GPU)],
 )
-def test_device_profile_composition(
-    hydra_cleanup: None, config_name: str, profile: str, expected: dict[str, object]
-) -> None:
+def test_device_profile_composition(hydra_cleanup: None, profile: str, expected: dict[str, object]) -> None:
     """Forcing device=<profile> selects the matching group and overrides trainer/data/optimizer."""
     with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
-        cfg = compose(config_name=config_name, overrides=[f"device={profile}"])
+        cfg = compose(config_name="crossval", overrides=[f"device={profile}"])
 
     for key, value in expected.items():
         assert OmegaConf.select(cfg, key) == value, key
-    # CPU/MPS keep the entrypoint's baseline batch size; GPU overrides it (checked via _GPU above).
+    # CPU/MPS keep the baseline batch size; GPU overrides it (checked via _GPU above).
     if profile in ("cpu", "mps"):
-        assert cfg.data.batch_size == _BASELINE_BATCH[config_name]
-    # The default scheduler is now cosine for both entrypoints.
+        assert cfg.data.batch_size == _BASELINE_BATCH
     assert cfg.scheduler._target_.endswith("CosineAnnealingLR")
 
 
-@pytest.mark.parametrize("config_name", ["config", "crossval"])
-def test_auto_path_selects_detected_profile(
-    monkeypatch: pytest.MonkeyPatch, hydra_cleanup: None, config_name: str
-) -> None:
+def test_auto_path_selects_detected_profile(monkeypatch: pytest.MonkeyPatch, hydra_cleanup: None) -> None:
     """Without a device= override, `${detect_device:}` drives selection from detect_device().
 
     Proves the defaults-list wiring (`- device: ${detect_device:}`) actually selects the group.
@@ -97,7 +87,7 @@ def test_auto_path_selects_detected_profile(
     try:
         OmegaConf.register_new_resolver("detect_device", lambda: "gpu", replace=True)
         with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
-            cfg = compose(config_name=config_name)
+            cfg = compose(config_name="crossval")
         assert cfg.trainer.precision == "bf16-mixed"
         assert cfg.data.pin_memory is True
         assert cfg.float32_matmul_precision == "high"
@@ -105,12 +95,11 @@ def test_auto_path_selects_detected_profile(
         device.register_device_resolver()
 
 
-@pytest.mark.parametrize("config_name", ["config", "crossval"])
-def test_cli_override_beats_profile(hydra_cleanup: None, config_name: str) -> None:
+def test_cli_override_beats_profile(hydra_cleanup: None) -> None:
     """A CLI override wins over the device profile (users retune batch/LR/precision this way)."""
     with initialize_config_dir(version_base=None, config_dir=str(CONFIG_DIR)):
         cfg = compose(
-            config_name=config_name,
+            config_name="crossval",
             overrides=["device=gpu", "data.batch_size=2", "trainer.precision=32"],
         )
     assert cfg.data.batch_size == 2

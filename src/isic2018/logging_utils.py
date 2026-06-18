@@ -1,6 +1,6 @@
 """Logging setup: rich console output plus a plain file handler.
 
-Hydra's own job/hydra logging is disabled via defaults-list overrides in ``config.yaml``,
+Hydra's own job/hydra logging is disabled via defaults-list overrides in ``crossval.yaml``,
 so this module is the single place that configures the root logger. ``setup_logging`` is
 idempotent — it clears existing root handlers before installing its own — so it is safe to
 call more than once (e.g. across Hydra reruns within a process).
