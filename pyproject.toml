@@ -4,6 +4,11 @@ version = "0.0.0"
 description = "ISIC 2018 skin-lesion project."
 readme = "README.md"
 requires-python = ">=3.12"
+classifiers = [
+    "Programming Language :: Python :: 3.12",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Image Recognition",
+]
 dependencies = [
     "torch>=2.2",
     "torchvision>=0.17",
@@ -36,6 +41,8 @@ dev = [
     "pyright",
     "pre-commit",
     "pytest",
+    "pytest-cov",
+    "hypothesis",
 ]
 
 [tool.ruff]
@@ -54,3 +61,11 @@ venv = ".venv"
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--strict-markers --strict-config"
+
+[tool.coverage.run]
+source = ["isic2018"]
+branch = true
+
+[tool.coverage.report]
+show_missing = true
